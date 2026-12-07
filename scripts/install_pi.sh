@@ -34,6 +34,7 @@ cp "$REPO/raspberry_pi/scripts/hexfetch" ~/.local/bin/hexfetch && chmod +x ~/.lo
 [ -f "$REPO/object_training/models/object.onnx" ] && cp "$REPO/object_training/models/object.onnx" ~/hexapod_models/
 add_to_bashrc 'export PATH="$HOME/.local/bin:$PATH"'
 sudo apt install -y python3-pip && pip install --break-system-packages onnxruntime
+[ -f ~/stream.py ] || cp "$REPO/raspberry_pi/scripts/picam_stream.py" ~/stream.py   # used by hexstream
 cp -n "$REPO/raspberry_pi/scripts/hexrun.sh" ~/hexrun.sh 2>/dev/null || true
 add_to_bashrc "source /opt/ros/jazzy/setup.bash"
 add_to_bashrc "source $WS/install/setup.bash"
