@@ -33,9 +33,15 @@ Parameters:
     stand_s          one stand (before a turn etc.) (5.0 s)
     min_turn_deg     smaller heading changes are not listed as turns (20)
     simplify_m       how far the path may bend before it counts as a corner (0.08 m)
+    auto_escape      true = when the robot is stuck too close to an obstacle, walk
+                     away from it a little, then plan the same goal again (and wait
+                     for `go` again)
+    clear_m          closer than this to an obstacle (lidar) = stuck there (0.38 m)
+    escape_m         how far to walk away (0.25 m)
 """
 
 import math
+import threading
 import time
 
 import rclpy
@@ -46,7 +52,9 @@ from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalRespons
 from rclpy.callback_groups import ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile
+from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
+from rclpy.time import Time
+from sensor_msgs.msg import LaserScan
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener
 
@@ -93,6 +101,9 @@ class PlanApproval(Node):
         p('stand_s', 5.0)
         p('min_turn_deg', 20.0)
         p('simplify_m', 0.08)
+        p('auto_escape', True)
+        p('clear_m', 0.38)
+        p('escape_m', 0.25)
         self.gait = str(self.get_parameter('gait').value).lower()
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -102,6 +113,9 @@ class PlanApproval(Node):
                                  self.on_goal, 10)
         self.create_subscription(String, 'hexapod/approve', self.on_approve, 10)
         self.create_subscription(String, 'hexapod/command', self.on_command, 10)
+        self.cmd_pub = self.create_publisher(String, 'hexapod/command', 10)
+        self.scan = None
+        self.create_subscription(LaserScan, 'scan', self.on_scan, qos_profile_sensor_data)
 
         cb = ReentrantCallbackGroup()
         self.planner = ActionClient(self, ComputePathToPose, 'compute_path_to_pose',
@@ -125,6 +139,9 @@ class PlanApproval(Node):
         self.done = {}               # job -> final status
         self.planning_job = None     # job whose path is being computed
         self.last_fb = 0.0
+        self.goal = None             # last goal, re-planned after an escape
+        self.escapes = 0             # escapes done for this goal (max 2)
+        self.escaping = False
         self.get_logger().info('plan approval up: click a goal, then type go / cancel in hexcon')
 
     # ------------------------------------------------------------------ helpers
@@ -145,9 +162,20 @@ class PlanApproval(Node):
         if len(tok) == 2 and tok[0] == 'navgait' and tok[1] in ('wave', 'tripod'):
             self.gait = tok[1]
 
-    def on_goal(self, goal: PoseStamped):
+    def on_scan(self, msg):
+        self.scan = msg
+
+    def on_goal(self, goal: PoseStamped, retry=False):
         if self.active is not None:
             self.say('plan: robot is already navigating - type cancel first')
+            return
+        if self.escaping:
+            self.say('plan: backing away from an obstacle, wait a moment')
+            return
+        if not retry:
+            self.goal, self.escapes = goal, 0
+        if self.val('auto_escape') and self.escapes < 2 and self.too_close():
+            self.escape('too close to an obstacle before starting')
             return
         if not self.planner.wait_for_server(timeout_sec=2.0):
             self.say('plan: Nav2 planner not ready yet, try again in a moment')
@@ -191,11 +219,14 @@ class PlanApproval(Node):
             else:
                 self.start()
         elif word == 'cancel':
+            self.goal = None                          # no re-plan after an escape
             if self.active is not None:
                 self.active.cancel_goal_async()
                 self.say('plan: stopping navigation')
             elif self.pending is not None:
                 self.say('plan: dropped')
+            elif self.escaping:
+                pass                                  # run_escape stops and says so
             else:
                 self.say('plan: nothing to cancel')
             self.pending = None
@@ -317,6 +348,69 @@ class PlanApproval(Node):
         text = {4: 'goal reached', 5: 'cancelled', 6: 'failed (stuck or blocked)'}.get(
             status, f'ended (status {status})')
         self.say(f'plan: {text}')
+        if (status == 6 and self.goal is not None and self.val('auto_escape')
+                and self.escapes < 2 and self.too_close()):
+            self.escape('stuck next to an obstacle')
+        elif status == 6:
+            self.say('plan: drive it clear with w/s/a/d, then click the goal again')
+
+    # ------------------------------------------------------------------ escape
+    def scan_points(self):
+        """(angle in robot frame, distance) of every valid lidar point."""
+        msg = self.scan
+        if msg is None:
+            return []
+        try:
+            t = self.tf.lookup_transform('base_footprint', msg.header.frame_id, Time())
+            off = yaw_of(t.transform.rotation)
+        except Exception:                                     # noqa: BLE001
+            off = 0.0
+        out, a = [], msg.angle_min
+        for r in msg.ranges:
+            if 0.25 < r < 12.0 and math.isfinite(r):          # nearer = the robot itself
+                out.append((wrap(a + off), r))
+            a += msg.angle_increment
+        return out
+
+    def too_close(self):
+        pts = self.scan_points()
+        return bool(pts) and min(r for _, r in pts) < float(self.val('clear_m'))
+
+    def sector_min(self, pts, centre):
+        near = [r for a, r in pts if abs(wrap(a - centre)) < math.radians(50)]
+        return min(near) if near else 12.0
+
+    def escape(self, why):
+        """Walk straight forward or backward (whichever side is freer), then re-plan."""
+        pts = self.scan_points()
+        front, back = self.sector_min(pts, 0.0), self.sector_min(pts, math.pi)
+        need = float(self.val('clear_m')) + float(self.val('escape_m'))
+        if max(front, back) < need:
+            self.say(f'plan: {why}, and no room to back away - drive it clear with w/s/a/d')
+            return
+        letter, way = ('w', 'forward') if front >= back else ('s', 'backward')
+        tripod = self.gait == 'tripod'
+        step = float(self.val('tripod_step_m' if tripod else 'wave_step_m'))
+        cyc_s = float(self.val('tripod_cycle_s' if tripod else 'wave_cycle_s'))
+        cycles = max(1, math.ceil(float(self.val('escape_m')) / step))
+        self.escapes += 1
+        self.escaping = True
+        self.say(f'plan: {why} - walking {way} ~{cycles} cycles to get clear (type cancel to stop)')
+        threading.Thread(target=self.run_escape, args=(letter, cycles * cyc_s), daemon=True).start()
+
+    def run_escape(self, letter, secs):
+        self.cmd_pub.publish(String(data='n' + letter))
+        end = time.time() + secs + 1.0
+        while time.time() < end and self.goal is not None:
+            time.sleep(0.2)
+        self.cmd_pub.publish(String(data='x'))
+        time.sleep(float(self.val('stand_s')))
+        self.escaping = False
+        if self.goal is None:
+            self.say('plan: escape stopped')
+            return
+        self.say('plan: clear - planning the same goal again')
+        self.on_goal(self.goal, retry=True)
 
 
     # ------------------------------------------------------------------ RViz "Nav2 Goal"

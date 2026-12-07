@@ -1,5 +1,5 @@
 """
-map.launch.py  -  run on the Raspberry Pi
+map.launch.py  -  run on the Raspberry Pi  (POWER-SAVING version)
 
 Live mapping with the robot model:
 
@@ -12,12 +12,13 @@ Live mapping with the robot model:
     ros2 launch hexapod_bringup map.launch.py
     ros2 launch hexapod_bringup map.launch.py lidar_port:=/dev/ttyUSB0
     ros2 launch hexapod_bringup map.launch.py laser_yaw:=3.14159   # scan backwards
+    ros2 launch hexapod_bringup map.launch.py twin:=false          # least power: no leg model
 
-Replaces hexapod_mapping/handheld_map.launch.py (same lidar, rf2o and SLAM
-settings) but the lidar position now comes from the robot model instead of
-a fixed base_link -> laser transform. Don't run both at once.
+Power saving (the Pi runs from a power bank):
+    rf2o laser odometry at odom_hz (10 Hz; odom_hz:=5.0 saves power)
+    robot model at twin_hz (10 Hz)
 
-Watch it on the laptop:  ros2 launch hexapod_description map_view.launch.py
+Watch it on the laptop:  hexmapview / hexcam
 Save the map:            ros2 run nav2_map_server map_saver_cli -f ~/maps/my_map
 """
 
@@ -26,6 +27,7 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, Time
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
 
@@ -44,6 +46,11 @@ def generate_launch_description():
                               description='lidar mounting turn in radians'),
         DeclareLaunchArgument('host', default_value='auto',
                               description='ESP32 address for the bridge'),
+        DeclareLaunchArgument('twin', default_value='true',
+                              description='false = no moving leg model (saves power)'),
+        DeclareLaunchArgument('twin_hz', default_value='10.0'),
+        DeclareLaunchArgument('odom_hz', default_value='10.0',
+                              description='rf2o laser odometry rate (lower = less power)'),
 
         # wifi bridge + robot_state_publisher (the robot model)
         IncludeLaunchDescription(
@@ -52,7 +59,8 @@ def generate_launch_description():
             launch_arguments={
                 'host': LaunchConfiguration('host'),
                 'laser_yaw': LaunchConfiguration('laser_yaw'),
-                'twin': 'true',
+                'twin': LaunchConfiguration('twin'),
+                'twin_hz': LaunchConfiguration('twin_hz'),
             }.items(),
         ),
 
@@ -87,7 +95,7 @@ def generate_launch_description():
                     'base_frame_id': 'base_footprint',
                     'odom_frame_id': 'odom',
                     'init_pose_from_topic': '',
-                    'freq': 10.0,
+                    'freq': ParameterValue(LaunchConfiguration('odom_hz'), value_type=float),
                 }],
             ),
         ]),

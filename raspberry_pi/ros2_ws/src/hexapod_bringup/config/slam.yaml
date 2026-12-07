@@ -8,6 +8,7 @@ slam_toolbox:
     odom_frame: odom
     base_frame: base_footprint
     scan_topic: /scan
+    scan_queue_size: 10              # keep scans waiting for TF (default 1 dropped almost every scan)
     mode: mapping
     use_map_saver: true
 

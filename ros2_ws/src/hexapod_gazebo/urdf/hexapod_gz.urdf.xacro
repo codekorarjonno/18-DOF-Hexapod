@@ -112,8 +112,28 @@
       <state_interface name="position"><param name="initial_value">0.0</param></state_interface>
       <state_interface name="velocity"/>
     </joint>
-    <!-- mimic joint: state only, Gazebo moves it with gripper_joint -->
-    <joint name="gripper_right_joint">
+    <!-- gripper linkage: mimic joints (state only), Gazebo moves them with gripper_joint -->
+    <joint name="gripper_right_gear_joint">
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+    <joint name="gripper_right_arm_joint">
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+    <joint name="gripper_right_jaw_joint">
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+    <joint name="gripper_left_gear_joint">
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+    <joint name="gripper_left_arm_joint">
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+    <joint name="gripper_left_jaw_joint">
       <state_interface name="position"/>
       <state_interface name="velocity"/>
     </joint>

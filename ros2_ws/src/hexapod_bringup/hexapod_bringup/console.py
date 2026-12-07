@@ -10,6 +10,9 @@ The prompt shows link state: "hexapod>" when connected, "hexapod [no
 link]>" when the bridge has lost the board. Commands typed while the
 link is down are refused locally rather than silently dropped.
 
+`fetch ...` commands go to the object_pick node (/hexapod/fetch) and its
+progress lines (/hexapod/fetch_log) are printed here.
+
     ros2 run hexapod_bringup console
 """
 
@@ -25,6 +28,13 @@ LOCAL_HELP = """
   local commands
     quit / exit      leave this console (robot keeps its last state)
     help             this text
+
+  fetch (camera finds the object, walks to it and stops in reach)
+    fetch            turn to face it, walk to it, stop in reach (then: lower, g, raise)
+    fetch calib      object placed where the gripper can grab it: remember that spot
+    fetch step       only one move (to watch what it decides)
+    fetch see        where the object is right now
+    fetch stop / x   stop (robot stands); r opens the gripper
 
   navigation (Nav2 shows the plan first, nothing moves until you approve)
     go               start the planned path
@@ -54,7 +64,9 @@ class Console(Node):
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.pub = self.create_publisher(String, 'hexapod/command', 10)
         self.approve_pub = self.create_publisher(String, 'hexapod/approve', 10)
+        self.fetch_pub = self.create_publisher(String, 'hexapod/fetch', 10)
         self.create_subscription(String, 'hexapod/feedback', self.on_feedback, 10)
+        self.create_subscription(String, 'hexapod/fetch_log', self.on_feedback, 10)
         self.create_subscription(Bool, 'hexapod/link', self.on_link, latched)
 
     def prompt(self):
@@ -78,6 +90,9 @@ class Console(Node):
 
     def approve(self, word: str):
         self.approve_pub.publish(String(data=word))
+
+    def fetch(self, word: str):
+        self.fetch_pub.publish(String(data=word))
 
 
 def main():
@@ -112,10 +127,22 @@ def main():
                 node.approve(low)
                 continue
 
+            if low == 'fetch' or low.startswith('fetch '):   # object_pick node, not the board
+                if node.count_subscribers('hexapod/fetch') == 0:
+                    print('  object_pick is not running (start it on the Pi: hexfetch)')
+                    continue
+                if not node.linked:
+                    print('  link is down, fetch not started')
+                    continue
+                node.fetch(low[6:].strip() or 'fetch')
+                continue
+
             if not node.linked:
                 print('  link is down, command not sent')
                 continue
 
+            if low in ('x', 'stop'):
+                node.fetch('stop')                # also stops a running fetch
             node.send(line)
     except KeyboardInterrupt:
         print()

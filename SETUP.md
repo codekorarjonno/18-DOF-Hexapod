@@ -58,7 +58,7 @@ hexmap         # lidar + odometry + SLAM
 
 ## 3. ESP32 firmware
 
-1. Open `firmware/Hexapod_ESP32_v2.ino` in the Arduino IDE (ESP32 board package installed).
+1. Open `firmware/Hexapod_ESP32_v3/Hexapod_ESP32_v3.ino` in the Arduino IDE (ESP32 board package installed).
 2. Install the libraries **Adafruit PWM Servo Driver** and **ESP32Servo** (Library Manager).
 3. **Enter your own Wi-Fi name and password** near the top of the sketch.
 4. Board: *ESP32 Dev Module*, then Upload.
@@ -72,8 +72,10 @@ Check it in the Serial Monitor (115200 baud): type `?` for the command list.
 | Pi | `hexmap` | lidar + SLAM, build a map |
 | Pi | `hexnav` / `hexnavmap` | Nav2 on a saved map / with a live map |
 | Pi | `hexstream` | camera stream |
+| Pi | `hexfetch` | camera + object detection; then type `fetch` in `hexcon` |
 | Pi | `hexsave` | save the map to `~/maps/my_room` |
 | Laptop | `hexcon` | console: drive the robot, type `go` to approve a Nav2 plan |
+| Laptop | `hexvideo` | live camera video with the detection box |
 | Laptop | `hexmapview` | RViz with the map and the robot |
 | Laptop | `hexgz`, `hexgznav`, `hexgzbignav` | Gazebo: small room, with Nav2, big building |
 | Both | `hexkill` | stop everything |

@@ -1,24 +1,25 @@
 # 3D-Printed Hexapod for Semi-autonomous Navigation and Manipulation
 
 **Khulna University of Engineering & Technology (KUET)** · Department of Mechatronics Engineering
-**Course No:** MTE 3200 · **Project Progress Report**
+**Course No:** MTE 3200 · **Project Report**
 
 | | |
 |---|---|
 | **Presented by** | Ariyan Alam, Roll 2231021, Department of Mechatronics Engineering, KUET |
-| **Supervised by** | Anisha Anjum Meem, Lecturer, Department of Mechatronics Engineering, KUET |
+| **Supervised by** | Dr. Md. Helal-An-Nahiyan, Professor, Department of Mechanical Engineering; Head, Department of Mechatronics Engineering, KUET |
 
 ---
 
 ## Contents
 
+- [Report and Presentation](#report-and-presentation)
 - [Demo Video](#demo-video)
 - [Setup](#setup)
 - [Abstract](#abstract)
 - [1. Introduction](#1-introduction)
 - [2. Objectives](#2-objectives)
-- [3. Project Progress](#3-project-progress)
-  - [3.1 Design in SolidWorks](#31-design-in-solidworks)
+- [3. Project Work](#3-project-work)
+  - [3.1 Development in SolidWorks](#31-development-in-solidworks)
   - [3.2 System Overview](#32-system-overview)
   - [3.3 Walking and Teleoperation](#33-walking-and-teleoperation)
   - [3.4 Digital Twin](#34-digital-twin)
@@ -27,9 +28,17 @@
   - [3.7 Autonomous Navigation](#37-autonomous-navigation)
   - [3.8 Manipulation by Gripper](#38-manipulation-by-gripper)
   - [3.9 Simulation](#39-simulation)
-- [4. Remaining Work](#4-remaining-work)
+  - [3.10 Camera-guided Fetch](#310-camera-guided-fetch)
+- [4. Results and Future Work](#4-results-and-future-work)
 - [5. Conclusion](#5-conclusion)
 - [Appendix: Technical Reference](#appendix-technical-reference)
+
+---
+
+## Report and Presentation
+
+- [Project report (PDF)](docs/Hexapod_Report.pdf) · [Word version](docs/Hexapod_Report.docx)
+- [Presentation (PowerPoint, 31 slides with GIFs)](docs/Hexapod_Presentation.pptx): download it to play the GIFs
 
 ---
 
@@ -53,19 +62,23 @@ Each script installs ROS 2 Jazzy, the third-party packages and all dependencies,
 
 ## Abstract
 
-This project develops a 3D-printed, 18-degree-of-freedom (DOF) hexapod for semi-autonomous navigation and manipulation. The architecture separates low-level actuation from high-level intelligence: an ESP32 with two PCA9685 PWM drivers runs the walking gaits on eighteen servos (12 MG995 and 6 MG996R), while a Raspberry Pi 5 runs ROS 2 for mapping, navigation and supervision, sending commands to the ESP32 over Wi-Fi. The robot walks in two selectable modes, the tripod gait for speed and the wave gait for stability. It builds 2D maps with an RPLIDAR C1, rf2o laser odometry and slam_toolbox, and navigates to goals with a lightweight Nav2 configuration. A gait-aware navigation interface translates Nav2 velocity commands into discrete gait commands with servo-protecting stands, turn-in-place and backward walking, and shows the planned path as gait steps for operator approval before the robot moves. A CAD-derived URDF model serves as a live digital twin in RViz and as a Gazebo simulation model. A Raspberry Pi camera provides a live video feed, and an SG90 gripper enables teleoperated grasping. The project aims to show that a low-cost, fully 3D-printed legged platform can combine stable multi-gait walking, LiDAR mapping, autonomous navigation and basic manipulation in one integrated system.
+Legged robots can reach places that wheeled robots cannot, but most of the hexapods that combine walking with mapping and navigation are large research machines. This project set out to show that a student-built, fully 3D-printed hexapod can bring these abilities together, aimed at indoor floors such as warehouse aisles where small loose material lies on the ground. An 18-degree-of-freedom hexapod was developed in SolidWorks, fabricated in PLA+ and built with twelve MG995 and six MG996R hobby servos. The control system is split into two layers: an ESP32 with two PCA9685 PWM drivers runs the walking gaits, while a Raspberry Pi 5 running ROS 2 Jazzy handles mapping, navigation and vision and sends commands to the ESP32 over Wi-Fi.
 
-**Keywords:** Hexapod Robot, ROS 2, SLAM, Nav2, Digital Twin, Gazebo, Tripod Gait, Wave Gait, Teleoperation, 3D Printing
+The robot walks in two gaits, a fast tripod gait and a stable wave gait, and is driven from a keyboard console with a live first-person camera stream. An RPLIDAR C1, laser odometry (rf2o) and slam_toolbox build a 2-D map without wheel encoders. Because the standard Nav2 navigation stack assumes a wheeled robot, a gait-aware bridge was written that converts its velocity commands into whole gait cycles, stands still before every change of direction, replaces curves with turns in place, walks backward when the goal is behind, and shows each plan to the operator for approval. A URDF built from the SolidWorks model acts as a live digital twin in RViz and as a Gazebo simulation model, and a YOLO11n detector running on the Pi CPU guides an SG90 gripper to fetch an object autonomously.
+
+All of these functions were demonstrated on the real robot. Simulations built from the real firmware timing, CAD geometry and maps were used to measure performance: the minimum static stability margin was 8.6 cm for the tripod gait and 10.3 cm for the wave gait; in 20 navigation trials the robot reached 19 goals with the wave gait; in 20 fetch trials it grasped the object 16 times, rising to 18 with a tighter alignment setting; the SLAM map matched the simulated room within 1.2 %. From its 2.9–3.6 cm foot lift, the robot can step over cables, straps and bolts on a warehouse floor, but not over taller items. The work shows that a 3D-printed legged platform can combine walking, mapping, navigation and manipulation, while navigation tuning, obstacle avoidance and repeated hardware trials remain as future work.
+
+**Keywords:** Hexapod Robot, ROS 2, SLAM, Nav2, Gait-aware Navigation, Digital Twin, Gazebo, Object Fetch, Tripod Gait, Wave Gait, 3D Printing
 
 ---
 
 ## 1. Introduction
 
-Legged robots can walk where wheeled robots struggle, such as over uneven floors, steps and cluttered ground, because they place their feet at separate points instead of needing a continuous surface. A hexapod keeps at least three feet on the ground at all times, so it stays stable without active balancing. This makes it a good platform for learning and testing robotics, and it can be built with low-cost hobby servos.
+Legged robots can walk where wheeled robots struggle, such as on cluttered floors, because they place their feet at separate points instead of needing a continuous surface. A hexapod keeps at least three feet on the ground at all times, so it stays stable without active balancing. This makes it a good platform for learning and testing robotics, and it can be built with hobby servos.
 
-Building such a robot as a student project is now practical. The body can be designed in CAD and 3D printed in PLA+ in-house, and open-source software (ROS 2, slam_toolbox and Nav2) together with a Raspberry Pi and a low-cost 2D LiDAR makes mapping and autonomous navigation possible without expensive hardware. Most low-cost hexapods, however, show only one part of this, either walking with a camera or LiDAR navigation, but rarely both together with a gripper on one robot.
+Building such a robot as a student project is now practical. The body can be modelled in CAD and 3D printed in PLA+ in-house, and open-source software (ROS 2, slam_toolbox and Nav2) together with a Raspberry Pi and a compact 2D LiDAR makes mapping and autonomous navigation possible without expensive hardware. Most student-built hexapods, however, show only one part of this, either walking with a camera or LiDAR navigation, but rarely both together with a gripper on one robot.
 
-This project builds a fully 3D-printed 18-DOF hexapod that combines these parts: it walks in two gaits, is teleoperated with a live camera feed, maps its surroundings with a LiDAR, navigates autonomously to goals and grasps objects with a gripper. The aim is a working, low-cost platform that brings walking, mapping, navigation and manipulation together in one system.
+This project builds a fully 3D-printed 18-DOF hexapod that combines these parts: it walks in two gaits, is teleoperated with a live camera feed, maps its surroundings with a LiDAR, navigates autonomously to goals and grasps objects with a gripper. The aim is a working platform for flat indoor floors with small loose material, such as warehouse aisles, that brings walking, mapping, navigation and manipulation together in one system.
 
 ---
 
@@ -73,22 +86,22 @@ This project builds a fully 3D-printed 18-DOF hexapod that combines these parts:
 
 The objectives of this project are as follows:
 
-1. To design and fabricate a lightweight, modular, fully 3D-printed 18-DOF hexapod, each leg with coxa, femur and tibia segments driven by three servo motors.
+1. To develop and fabricate a lightweight, modular, fully 3D-printed 18-DOF hexapod, each leg with coxa, femur and tibia segments driven by three servo motors.
 2. To implement stable walking in two selectable modes, the tripod gait (speed) and the wave gait (stability), switchable by the operator and usable by the navigation system.
 3. To develop a teleoperation interface over Wi-Fi with a keyboard console and a live first-person camera feed.
-4. To pick and place small objects with a servo-actuated gripper under teleoperation.
+4. To pick and place small objects with a servo-actuated gripper, both under teleoperation and through camera-guided autonomous fetching.
 5. To achieve 2D mapping and autonomous navigation with the RPLIDAR C1, ROS 2, slam_toolbox and Nav2, with servo-safe motion and operator approval of each planned path.
 6. To build a digital twin (CAD-derived 3D model in RViz) and a Gazebo simulation of the robot for safe testing before running on hardware.
 
 ---
 
-## 3. Project Progress
+## 3. Project Work
 
-The robot is built and walking, and teleoperation, the digital twin, live video, SLAM mapping, autonomous navigation and grasping have all been demonstrated in the demo video.
+The robot is built and walking, and teleoperation, the digital twin, live video, SLAM mapping, autonomous navigation and grasping are shown in the demo video. The autonomous fetch was added later and is shown in the presentation.
 
-### 3.1 Design in SolidWorks
+### 3.1 Development in SolidWorks
 
-The complete robot was designed in SolidWorks: the hexagonal body, the coxa, femur and tibia segments of each leg, the servo mounts and the electronics layout. All parts were then 3D printed in PLA+ and assembled. The same CAD assembly was later exported part by part to build the robot's 3D model for the digital twin and the simulation.
+The complete robot was developed in SolidWorks: the hexagonal body, the coxa, femur and tibia segments of each leg, the servo mounts and the electronics layout. All parts were then 3D printed in PLA+ and assembled. The same CAD assembly was later exported part by part to build the robot's 3D model for the digital twin and the simulation.
 
 <p align="center">
   <img src="images/01_solidworks_design.png" width="420" alt="SolidWorks design of the hexapod"><br>
@@ -169,19 +182,38 @@ The same robot model and gait run in a Gazebo simulation, where walking, mapping
   <em>Figure 9: Gazebo simulation (left) and the map of the simulated room built in RViz (right)</em>
 </p>
 
+### 3.10 Camera-guided Fetch
+
+A YOLO11n detector, trained on synthetic images rendered from the object's STL in random colours plus real photographs, runs on the Raspberry Pi CPU. With `fetch` in the console the robot turns to face the object and walks to it in short steps. The gripper has no lifting joint, so the body lowers, the gripper closes and the body rises. By default the robot stops in reach and the operator types `lower`, `g`, `raise`; `auto_grab: true` in `pick.yaml` makes it grab by itself. The training code is in [`object_training/`](object_training/README.md).
+
 ---
 
-## 4. Remaining Work
+## 4. Results and Future Work
 
-1. **Navigation tuning:** make the robot reach goals more accurately and reliably, with fewer direction changes.
-2. **Obstacle avoidance:** make the robot go around both static obstacles (walls, furniture) and dynamic obstacles (people, objects placed in its path) during navigation.
-3. **Testing and performance evaluation:** run repeated trials to measure how well the system performs, including navigation success rate, how close the robot stops to the goal, time taken, map accuracy compared with real room measurements, and the speed and drift of the tripod and wave gaits.
+These numbers come from simulations that use the real firmware timing, CAD geometry and maps. Repeated trials on the real robot are still to be done.
+
+| Test | Tripod gait | Wave gait |
+|---|---|---|
+| Minimum static stability margin | 8.6 cm | 10.3 cm |
+| Navigation goals reached (within 30 cm) | 18 / 20 | 19 / 20 |
+| Median time to goal | 65 s | 324 s |
+
+- **Fetch:** 16 of 20 grasped, 18 of 20 with tighter alignment near the object. One real autonomous fetch took about 55 s.
+- **Mapping:** the SLAM map matched the simulated room within 1.2 %.
+
+Future work:
+
+1. Tune navigation for fewer direction changes and better goal accuracy, and avoid static and moving obstacles.
+2. Detect low debris that the LiDAR cannot see.
+3. Add inverse kinematics, foot contact switches and IMU body levelling for uneven terrain.
+4. Power the ESP32 from the servo supply instead of the Pi's USB port.
+5. Run repeated hardware trials.
 
 ---
 
 ## 5. Conclusion
 
-Five of the six objectives have been achieved, and the sixth works but still needs tuning. The hexapod was designed in SolidWorks, 3D printed in PLA+ and assembled with 18 servos, and it walks reliably in both the tripod and the wave gait, forward, backward and turning, with the operator able to switch between them. It is driven over Wi-Fi from a keyboard console while the Pi camera streams live video to the laptop, and its gripper grasps and carries a small container under teleoperation. The CAD-based 3D model moves together with the real robot in RViz as a digital twin, and the same walking, mapping and navigation run in a Gazebo simulation. The robot also builds 2D maps of its surroundings with the LiDAR and reaches goals autonomously with Nav2 after the operator approves the planned path, so mapping and navigation are largely in place. What remains is to tune the navigation for better accuracy and to add avoidance of static and dynamic obstacles, which will complete the last objective.
+Five of the six objectives were fully achieved; navigation works but still needs tuning and obstacle avoidance. The fully 3D-printed hexapod walks in tripod and wave gaits, is driven over Wi-Fi with live video, builds 2D LiDAR maps, navigates to goals through a gait-aware bridge with operator approval, has a live digital twin and a Gazebo simulation, and picks up objects by teleoperation and autonomously. It suits flat floors with small loose material and is not yet able to walk on truly uneven terrain.
 
 ---
 
@@ -198,14 +230,14 @@ Five of the six objectives have been achieved, and the sixth works but still nee
 | Microcontroller | ESP32 (current) / STM32 (planned) | 1 | Low-level servo and gait control |
 | Main computer | Raspberry Pi 5 | 1 | ROS 2 Jazzy, SLAM, navigation, high-level commands |
 | LiDAR | RPLIDAR C1 | 1 | Mapping and obstacle detection, mounted on top |
-| Camera | Raspberry Pi Camera v2 | 1 | Live first-person video (the camera side is the front) |
+| Camera | Raspberry Pi Camera Module 3 Wide NoIR | 1 | Live video and object detection |
 | IMU | MPU6050 | 1 | Orientation (planned for odometry) |
 | Power | XL4005 buck converters | — | 5–6 V servo supply |
 
 ### Leg layout
 
 ```
-          front (camera)
+              front
       0 ───────── 3
       │           │
       1           4
@@ -228,6 +260,9 @@ The firmware accepts text commands over USB serial (115200) or Wi-Fi (TCP port 8
 | `x` | Stop and settle into stance |
 | `tripod` / `wave` | Choose the gait |
 | `g` / `r` / `grip` | Grab / release / toggle the gripper |
+| `gclose` / `gopen` / `gpos` `<deg>` | Set the grab / release angle (saved) / try an angle |
+| `lower` / `raise` | Lower the body to pick or place / back to normal |
+| `bodydrop <deg>` | How far `lower` goes (0–30, saved) |
 | `1`, `1 d` | One gait cycle (forward, or turning right, etc.) |
 | `h` / `c` / `p` | Stance / center all joints / print pose |
 | `t` | Test each leg in turn |
@@ -243,7 +278,7 @@ The firmware accepts text commands over USB serial (115200) or Wi-Fi (TCP port 8
 - Arduino IDE (ESP32 firmware): `Adafruit_PWMServoDriver`, `ESP32Servo`
 - ROS 2 Jazzy on Raspberry Pi 5: `rplidar_ros`, `rf2o_laser_odometry`, `slam_toolbox`, Nav2
 - Gazebo Harmonic on the laptop for simulation
-- SolidWorks for the mechanical design
+- SolidWorks for the mechanical parts
 
 ### Repository contents
 
@@ -252,7 +287,9 @@ The firmware accepts text commands over USB serial (115200) or Wi-Fi (TCP port 8
 ├── solidworks/      SolidWorks design (open Hexapod_full_assembly.SLDASM)
 ├── ros2_ws/src/     laptop ROS 2 packages: hexapod_bringup, hexapod_description, hexapod_gazebo
 ├── raspberry_pi/    Pi ROS 2 packages (+ hexapod_control, hexapod_mapping), map, shortcuts, camera script
-├── firmware/        ESP32 firmware (Hexapod_ESP32_v2.ino)
+├── firmware/        ESP32 firmware (Hexapod_ESP32_v3)
+├── docs/            project report and presentation
+├── object_training/ detector training: synthetic images, labelling, YOLO11n
 ├── maps/            saved SLAM maps (real room and Gazebo)
 ├── scripts/         install_laptop.sh, install_pi.sh, laptop shortcuts
 ├── hexapod.repos    third-party packages for the laptop (raspberry_pi/hexapod_pi.repos for the Pi)

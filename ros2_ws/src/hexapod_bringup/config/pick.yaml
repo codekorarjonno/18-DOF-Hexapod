@@ -1,0 +1,66 @@
+# object_pick settings  (ros2 run hexapod_bringup object_pick --ros-args --params-file .../pick.yaml)
+object_pick:
+  ros__parameters:
+    model: /home/ariyan/hexapod_models/object.onnx
+    imgsz: 320
+    conf: 0.5            # raise if it sees the object where there is none, lower if it misses it
+    threads: 1           # CPU threads for the detector (1 = least power; 2 = faster)
+
+    camera: picamera     # picamera = first Pi camera, picamera1 = second one
+    width: 640
+    height: 480
+    rotate: 0            # 180 if the camera is mounted upside down
+    hflip: false
+    tuning: imx708_wide_noir.json   # Camera Module 3 Wide NoIR colour tuning ("" = default)
+    stream_port: 0       # browser stream http://hexapod.local:8000 (8000 = on, 0 = off: saves power)
+    image_scale: 0.5     # raw image /hexapod/camera/image: 0.5 = 320x240 (hexcam uses the compressed one)
+    view_fps: 8.0        # live video rate to RViz (only sent while someone watches)
+    watch_detect_hz: 3.0 # detector while you watch the video (not fetching)
+    idle_detect_hz: 0.0  # detector when nobody watches and no fetch: 0 = off (saves power)
+    hfov_deg: 102.0      # Camera Module 3 Wide field of view
+
+    camera_side: back         # back = camera AND gripper at the back: walks BACKWARD to the object
+                              # front = camera and gripper both at the front
+                              # front_turn = camera front, gripper back (turns 180, backs up)
+                              # back = camera at the back next to the gripper
+    gait: tripod              # fetch gait: tripod (short steps below) or wave
+
+    min_green: 0.0       # colour check off: any colour of the object is found (0.05 = only green)
+    hue_tol: 15.0
+
+    size_by: width       # judge distance by box width (tall object: top leaves the view when close)
+    x_tol: 0.06          # aligning: how centred before it starts walking (share of image width) - Dec 2026: tested best (was 0.04)
+    approach_x_tol: 0.10 # walking: re-align (small turns) only if it drifts more than this - Dec 2026: tested best (was 0.09)
+    size_tol: 0.12       # allowed distance error (share of grasp size)
+    fine_ratio: 0.65     # closer than this -> small steps
+
+    # tripod (used for fetch): smaller coxa angles than normal walking (swing 12 / turn 16)
+    tswing: 7            # tripod stride walking to the object (far)
+    fine_tswing: 4       # tripod stride when close
+    align_tturn: 6       # small tripod turn while aligning (exact heading)
+    search_tturn: 12     # tripod turn while searching
+    swing: 12            # firmware normal tripod stride, put back after fetch
+    turn: 16             # firmware normal tripod turn, put back after fetch
+
+    # wave (only if gait: wave)
+    wswing: 8            # wave stride walking to the object (far)
+    wturn: 12            # firmware default turn, put back after fetch
+    fine_wswing: 4       # wave stride when close
+    align_wturn: 5       # SMALL coxa turn while aligning (exact heading); lower = finer, slower
+    search_wturn: 12     # bigger turn while searching for the object
+
+    settle: 0.6          # wait after a step before looking (s)
+    looks: 5             # frames per look
+    search_turns: 0      # 0 = never turn to search: if not in view -> "object not found"
+    look_retries: 2      # extra looks (without moving) before saying not found
+    max_steps: 80
+    use_lower: true      # lower the body before closing the gripper
+    grip_wait: 1.0
+    auto_grab: false     # false = stop in reach, then lower / g / raise by hand; true = grab by itself
+
+    turn_cycles_180: 20  # front_turn only (wave turn cycles): turn cycles for half a turn (measure it!)
+    turn_dir_180: a
+    back_cycles: 2       # front_turn only: backward cycles after turning
+
+    step_timeout: 25.0
+    dry_run: false

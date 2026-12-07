@@ -7,6 +7,7 @@ serial_bridge:
     timeout: 0.2
     echo_feedback: true
     joint_states: true
+    twin_hz: 10.0          # power saving: robot model updates at most 10x a second (ESP32 sends 25)
 
 cmd_vel_bridge:
   ros__parameters:

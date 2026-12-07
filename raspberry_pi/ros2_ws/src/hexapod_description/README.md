@@ -49,7 +49,8 @@ no position feedback.
 | body height at stance | 162 mm (base_link above floor) |
 | mass without battery | ≈ 2.0 kg |
 
-Not in the CAD, placed by hand: the SG90 gripper, `imu_link` (MPU6050), the battery.
+The SG90 gripper comes from its own CAD (`meshes/gripper_*.stl`); its mounting position is set by hand (`gripper_xyz`, `gripper_rpy` in the URDF).
+Not in the CAD, placed by hand: `imu_link` (MPU6050), the battery.
 
 ## Changing the CAD
 

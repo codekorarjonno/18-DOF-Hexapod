@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-cmd_vel_bridge.py
+cmd_vel_bridge.py  (power-saving version: the rear lidar check only runs while walking backward)
 
 Translates geometry_msgs/Twist on /cmd_vel (from Nav2, or teleop) into
 the direction commands the gait understands.
@@ -132,6 +132,9 @@ class CmdVelBridge(Node):
 
     def on_scan(self, msg: LaserScan):
         """Anything within rear_stop_m in the 90 deg sector behind the robot?"""
+        if not self.reversing:            # POWER: only needed while walking backward
+            self.rear_blocked = False
+            return
         try:
             t = self.tf.lookup_transform('base_footprint', msg.header.frame_id, Time())
             off = yaw_of(t.transform.rotation)

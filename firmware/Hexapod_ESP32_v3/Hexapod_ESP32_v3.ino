@@ -1,6 +1,6 @@
 /*
- * Hexapod_ESP32_v2.ino  -  18-servo hexapod: tripod / wave gait, gripper, wifi, RViz twin,
- *                         Nav2 safety mode (nav gait, stands), drift correction
+ * Hexapod_ESP32_v3.ino  -  18-servo hexapod: tripod / wave gait, gripper, wifi, RViz twin,
+ *                         Nav2 safety mode (nav gait, stands), drift correction, body lower/raise for pick and place
  *
  * Tripod and wave walking gaits for an 18-servo hexapod, driven by
  * direct joint angles (no IK), plus a gripper on its own GPIO.
@@ -51,7 +51,8 @@
  *   Wave order, backward        = 0, 1, 2, 3, 4, 5
  *     (front-R, middle-R, back-R, front-L, middle-L, back-L)
  *
- *   Gripper: calibrated open 150 deg, closed 100 deg.
+ *   Gripper: open 150 deg, closed 100 deg by default; change with
+ *   gopen / gclose (saved on the ESP32).
  *
  * ------------------------------------------------------------
  * COMMANDS (Serial Monitor, 115200, line ending = Newline)
@@ -66,9 +67,12 @@
  *   wave             use the wave gait (one leg at a time)
  *   gait tripod / gait wave   same as above
  *
- *   g / grab         close the gripper
- *   r / release      open the gripper
+ *   g / grab         close the gripper (to the gclose angle)
+ *   r / release      open the gripper  (to the gopen angle)
  *   grip             toggle the gripper
+ *   gclose 95        angle g closes to, moves there now  (saved)
+ *   gopen 150        angle r opens to, moves there now   (saved)
+ *   gpos 120         move the gripper to any angle once, to try values (not saved)
  *
  *   1                one gait cycle (current direction) then stop
  *   1 d              one gait cycle in a given direction (w/s/a/d)
@@ -164,12 +168,17 @@ const uint8_t BOARD_ADDR[2] = {0x40, 0x41};
 #define GRIPPER_PULSE_MIN  500
 #define GRIPPER_PULSE_MAX  2500
 
-const int GRIPPER_OPEN  = 150;   // calibrated release angle
-const int GRIPPER_CLOSE = 100;   // calibrated grab angle
+// Open / closed angles. Change them live with gopen / gclose (saved on
+// the ESP32, so they survive a restart). The SG90 can stall and get hot
+// if gclose squeezes harder than the object allows, so creep toward it.
+int GRIPPER_OPEN  = 150;         // release angle (gopen)
+int GRIPPER_CLOSE = 100;         // grab angle    (gclose)
+#define GRIP_LIMIT_MIN  30       // gopen / gclose / gpos are kept in this range
+#define GRIP_LIMIT_MAX  170
 
 Servo gripperServo;
 bool  gripHolding = false;
-int   gripAngle   = GRIPPER_OPEN;   // last angle written, for the twin
+int   gripAngle   = 150;         // last angle written, for the twin
 
 
 
@@ -183,8 +192,8 @@ int   gripAngle   = GRIPPER_OPEN;   // last angle written, for the twin
 // identical over both transports. USB serial stays live for
 // bring-up and flashing.
 
-const char *WIFI_SSID = "HONOR X9c";
-const char *WIFI_PASS = "@12345678";
+const char *WIFI_SSID = "YOUR_WIFI_NAME";
+const char *WIFI_PASS = "YOUR_WIFI_PASSWORD";
 
 #define TCP_PORT      8888
 #define MDNS_NAME     "hexapod-esp"
@@ -275,6 +284,20 @@ int TURN_SWING   = 16;   // coxa travel when turning in place
 int FEMUR_LIFT   = 20;   // how high a swinging leg raises
 int TIBIA_TUCK   = 12;   // tibia curl during the lift
 int STANCE_DROP  = 0;    // 0 = stand at all-90, no crouch
+
+// Body lowering for picking up / placing an object (lower / raise commands).
+// Only done while standing; any walk command raises the body first, so the
+// robot never walks lowered. Femur degrees, 0..BODY_DROP_MAX (30 = about 4 cm).
+const int BODY_DROP_MAX = 30;
+int  BODY_DROP_DEG = 5;          // how far `lower` goes (bodydrop <deg>, saved)
+int  bodyDrop      = 0;          // current lowering: 0 = normal height
+// The tibia hangs off the femur, so raising the femur alone tilts the tibia
+// too and the feet have to slide outward. The tibia is turned back by the same
+// angle so it stays vertical and the body goes straight down.
+// bodytibia 1 (default) / -1 (if the feet move OUT more) / 0 (femur only), saved
+int  BODY_TIBIA_DIR = 1;
+// lower/raise speed: slower for bigger drops (1.0 s + 80 ms per degree, 30 deg = 3.4 s)
+int bodyMoveMs(int deg) { return 1000 + 80 * deg; }
 int PHASE_MS     = 200;  // duration of one gait phase
 
 // Wave gait only (tripod ignores these)
@@ -404,20 +427,26 @@ void sendTwin(bool force) {
 // inside pollSerial() while a gait phase is interpolating, because
 // the gripper servo is not part of the leg tables.
 
-void gripGrab() {
-  gripperServo.write(GRIPPER_CLOSE);
-  gripAngle = GRIPPER_CLOSE;
-  gripHolding = true;
-  Out.println("gripper: grabbed");
+void gripWrite(int a) {
+  gripperServo.write(a);
+  gripAngle = a;
   sendTwin(true);
 }
 
+void gripGrab() {
+  gripWrite(GRIPPER_CLOSE);
+  gripHolding = true;
+  Out.print("gripper: grabbed (");
+  Out.print(GRIPPER_CLOSE);
+  Out.println(" deg)");
+}
+
 void gripRelease() {
-  gripperServo.write(GRIPPER_OPEN);
-  gripAngle = GRIPPER_OPEN;
+  gripWrite(GRIPPER_OPEN);
   gripHolding = false;
-  Out.println("gripper: released");
-  sendTwin(true);
+  Out.print("gripper: released (");
+  Out.print(GRIPPER_OPEN);
+  Out.println(" deg)");
 }
 
 void gripToggle() {
@@ -519,8 +548,8 @@ void pauseMs(int ms) {
 void applyLeg(int l) {
   target[l][COXA]  = NEUTRAL + legSwing[l];
   int lift = FEMUR_LIFT + (gait == GAIT_WAVE ? WAVE_EXTRA_LIFT : 0);
-  target[l][FEMUR] = NEUTRAL + STANCE_DROP + (legUp[l] ? lift : 0);
-  target[l][TIBIA] = NEUTRAL + (legUp[l] ? TIBIA_TUCK : 0);
+  target[l][FEMUR] = NEUTRAL + STANCE_DROP + bodyDrop + (legUp[l] ? lift : 0);
+  target[l][TIBIA] = NEUTRAL + BODY_TIBIA_DIR * bodyDrop + (legUp[l] ? TIBIA_TUCK : 0);
 }
 
 void applyAll() {
@@ -575,6 +604,7 @@ void poseCenter() {
   for (int l = 0; l < NUM_LEGS; l++)
     for (int j = 0; j < 3; j++)
       target[l][j] = NEUTRAL;
+  bodyDrop = 0;                       // centred = normal height
 
   moveToTarget(800);
   Out.println("centered");
@@ -807,7 +837,36 @@ void settleWaveToStance() {
 // GAIT SELECTION
 // ============================================================
 
+// ============================================================
+// BODY LOWER / RAISE (pick and place)
+// ============================================================
+
+void bodyRaise() {
+  if (bodyDrop == 0) return;
+  int ms = bodyMoveMs(bodyDrop);
+  bodyDrop = 0;
+  applyAll();
+  moveToTarget(ms);
+  Out.println("body: normal height");
+}
+
+// Stand with all feet centred first, then lower slowly.
+void bodyLower() {
+  if (gait == GAIT_WAVE) settleWaveToStance();
+  else                   settleToStance();
+  bodyDrop = BODY_DROP_DEG;
+  applyAll();
+  moveToTarget(bodyMoveMs(bodyDrop));
+  Out.print("body: lowered ");
+  Out.print(bodyDrop);
+  Out.println(" deg");
+}
+
 bool walkCycle() {
+  if (bodyDrop != 0) {                // never walk lowered
+    Out.println("body: raising before walking");
+    bodyRaise();
+  }
   if (gait == GAIT_WAVE) return waveCycle();
   return gaitCycle();
 }
@@ -920,9 +979,13 @@ void printPose() {
   Out.println(GAIT_NAMES[gait]);
   Out.print("  gripper:   ");
   Out.print(gripHolding ? "closed" : "open");
-  Out.print(" (");
-  Out.print(gripHolding ? GRIPPER_CLOSE : GRIPPER_OPEN);
-  Out.println(" deg)");
+  Out.print(" (now ");
+  Out.print(gripAngle);
+  Out.print(" deg, gopen ");
+  Out.print(GRIPPER_OPEN);
+  Out.print(", gclose ");
+  Out.print(GRIPPER_CLOSE);
+  Out.println(")");
   Out.print("  nav mode:  ");
   Out.print(navMode ? "on" : "off");
   Out.print("   nav gait: ");
@@ -949,7 +1012,11 @@ void printParams() {
   Out.print("  navtsteps="); Out.print(NAV_TSTEPS);
   Out.print("  navhold="); Out.print(NAV_HOLD_MS);
   Out.print("ms  fdrift="); Out.print(FWD_DRIFT);
-  Out.print("  bdrift="); Out.println(BACK_DRIFT);
+  Out.print("  bdrift="); Out.print(BACK_DRIFT);
+  Out.print("  bodydrop="); Out.print(BODY_DROP_DEG);
+  Out.print("  bodytibia="); Out.print(BODY_TIBIA_DIR);
+  Out.print("  gopen="); Out.print(GRIPPER_OPEN);
+  Out.print("  gclose="); Out.println(GRIPPER_CLOSE);
 }
 
 void dumpTable() {
@@ -981,6 +1048,9 @@ void printHelp() {
   Out.println("  a   turn left   d   turn right");
   Out.println("  tripod / wave     choose the gait");
   Out.println("  g   grab        r   release     grip  toggle");
+  Out.println("  gclose <deg>      angle g closes to (saved)");
+  Out.println("  gopen <deg>       angle r opens to (saved)");
+  Out.println("  gpos <deg>        move the gripper to any angle once, to try (30-170)");
   Out.println("  1   one cycle   1 d  one cycle turning right, etc.");
   Out.println("  h   stance      c   center      p   print pose");
   Out.println("  t   test each leg in turn");
@@ -995,6 +1065,9 @@ void printHelp() {
   Out.println("  navgait wave / tripod      gait Nav2 uses (saved)");
   Out.println("  navsteps / navtsteps <n>   nav rest stand every n cycles, wave / tripod (0 = off)");
   Out.println("  navhold <ms>               how long each nav stand lasts");
+  Out.println("  lower / raise     lower the body a little to pick/place, back to normal");
+  Out.println("  bodydrop <deg>    how far lower goes (0-30, saved)");
+  Out.println("  bodytibia 1/-1/0  tibia compensation while lowered (saved)");
   Out.println("  fdrift / bdrift <value>  straight-line fix, forward / backward");
   Out.println("                    + = goes more right, - = more left (-10..10, saved)");
   Out.println();
@@ -1081,6 +1154,8 @@ void handleLine(String line) {
   if (lower == "grip")    { gripToggle();  return; }
   if (lower == "tripod")  { setGait(GAIT_TRIPOD); return; }
   if (lower == "wave")    { setGait(GAIT_WAVE);   return; }
+  if (lower == "lower") { walking = false; navMode = false; pendingAction = 'L'; return; }
+  if (lower == "raise") { walking = false; navMode = false; pendingAction = 'U'; return; }
   if (lower == "twin on")  { twinOn = true;  Out.println("twin: on");  sendTwin(true); return; }
   if (lower == "twin off") { twinOn = false; Out.println("twin: off"); return; }
 
@@ -1170,11 +1245,47 @@ void handleLine(String line) {
     // parameter commands
     int v = tok[1].toInt();
 
+    // gripper angles: gclose / gopen (saved, move there now), gpos (try once)
+    if (k == "gclose" || k == "gopen" || k == "gpos") {
+      int a = constrain(v, GRIP_LIMIT_MIN, GRIP_LIMIT_MAX);
+      if (a != v) {
+        Out.print("gripper angle kept to ");
+        Out.print(GRIP_LIMIT_MIN); Out.print("-"); Out.println(GRIP_LIMIT_MAX);
+      }
+      if (k == "gclose") {
+        GRIPPER_CLOSE = a;
+        prefs.putInt("gclose", a);
+        gripGrab();
+      } else if (k == "gopen") {
+        GRIPPER_OPEN = a;
+        prefs.putInt("gopen", a);
+        gripRelease();
+      } else {
+        gripWrite(a);
+        Out.print("gripper: ");
+        Out.print(a);
+        Out.println(" deg (try only - use gclose / gopen to keep it)");
+      }
+      return;
+    }
+
     if (k == "swing")  { COXA_SWING  = v; printParams(); return; }
     if (k == "turn")   { TURN_SWING  = v; printParams(); return; }
     if (k == "lift")   { FEMUR_LIFT  = v; printParams(); return; }
     if (k == "tuck")   { TIBIA_TUCK  = v; printParams(); return; }
     if (k == "stance") { STANCE_DROP = v; printParams(); return; }
+    if (k == "bodytibia") {
+      BODY_TIBIA_DIR = (v > 0) ? 1 : (v < 0 ? -1 : 0);
+      prefs.putInt("bodytibia", BODY_TIBIA_DIR);
+      printParams();
+      return;
+    }
+    if (k == "bodydrop") {
+      BODY_DROP_DEG = constrain(v, 0, BODY_DROP_MAX);
+      prefs.putInt("bodydrop", BODY_DROP_DEG);
+      printParams();
+      return;
+    }
     if (k == "speed")  { PHASE_MS    = (v < 40 ? 40 : v); printParams(); return; }
     if (k == "wlift")  { WAVE_EXTRA_LIFT = v; printParams(); return; }
     if (k == "wpause") { WAVE_PAUSE_MS   = (v < 0 ? 0 : v); printParams(); return; }
@@ -1292,6 +1403,8 @@ void runAction(char a) {
       walking = navMode;
       break;
     case 'h': poseStance();     break;
+    case 'L': bodyLower();      break;
+    case 'U': bodyRaise();      break;
     case 'c': poseCenter();     break;
     case 't': testLegs();       break;
     case 'n':                   // switching wave -> tripod
@@ -1342,6 +1455,10 @@ void setup() {
   NAV_GAIT   = (prefs.getInt("navgait", GAIT_WAVE) == GAIT_TRIPOD) ? GAIT_TRIPOD : GAIT_WAVE;
   NAV_STEPS  = max(0, (int)prefs.getInt("navsteps", 0));
   NAV_TSTEPS = max(0, (int)prefs.getInt("navtsteps", 3));
+  BODY_DROP_DEG = constrain((int)prefs.getInt("bodydrop", BODY_DROP_DEG), 0, BODY_DROP_MAX);
+  BODY_TIBIA_DIR = constrain((int)prefs.getInt("bodytibia", 1), -1, 1);
+  GRIPPER_OPEN  = constrain((int)prefs.getInt("gopen",  GRIPPER_OPEN),  GRIP_LIMIT_MIN, GRIP_LIMIT_MAX);
+  GRIPPER_CLOSE = constrain((int)prefs.getInt("gclose", GRIPPER_CLOSE), GRIP_LIMIT_MIN, GRIP_LIMIT_MAX);
   Out.print("nav gait: "); Out.println(GAIT_NAMES[NAV_GAIT]);
   Out.print("drift: forward "); Out.print(FWD_DRIFT);
   Out.print("  backward "); Out.println(BACK_DRIFT);

@@ -8,6 +8,7 @@ WS="$HOME/ros2_ws"
 source "$REPO/scripts/common.sh"
 
 install_ros ros-jazzy-desktop
+sudo apt install -y ros-jazzy-rqt-image-view ros-jazzy-image-transport-plugins
 sudo apt install -y ros-jazzy-ros-gz        # Gazebo Harmonic + ROS bridge
 
 echo "== Linking the hexapod packages into $WS/src"
@@ -16,6 +17,7 @@ import_and_build "$REPO/hexapod.repos" "$WS"
 
 echo "== Shortcuts (hexcon, hexgz, hexgznav ...)"
 cp "$REPO/scripts/laptop_aliases.sh" ~/.hexapod_aliases.sh
+mkdir -p ~/.local/bin && cp "$REPO/scripts/hexcon" ~/.local/bin/hexcon && chmod +x ~/.local/bin/hexcon
 add_to_bashrc "source /opt/ros/jazzy/setup.bash"
 add_to_bashrc "source $WS/install/setup.bash"
 add_to_bashrc "export ROS_DOMAIN_ID=42"

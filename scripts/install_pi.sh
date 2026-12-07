@@ -29,6 +29,11 @@ echo "== Shortcuts (hexapod, hexmap, hexnav, hexstream ...)"
 grep -E '^(alias hex|export ROS_DOMAIN_ID)' "$REPO/raspberry_pi/scripts/pi_bashrc.sh" > ~/.hexapod_aliases.sh
 [ -f "$REPO/raspberry_pi/scripts/pi_bash_aliases.sh" ] && \
   grep -E '^alias hex' "$REPO/raspberry_pi/scripts/pi_bash_aliases.sh" >> ~/.hexapod_aliases.sh
+mkdir -p ~/.local/bin ~/hexapod_models
+cp "$REPO/raspberry_pi/scripts/hexfetch" ~/.local/bin/hexfetch && chmod +x ~/.local/bin/hexfetch
+[ -f "$REPO/object_training/models/object.onnx" ] && cp "$REPO/object_training/models/object.onnx" ~/hexapod_models/
+add_to_bashrc 'export PATH="$HOME/.local/bin:$PATH"'
+sudo apt install -y python3-pip && pip install --break-system-packages onnxruntime
 cp -n "$REPO/raspberry_pi/scripts/hexrun.sh" ~/hexrun.sh 2>/dev/null || true
 add_to_bashrc "source /opt/ros/jazzy/setup.bash"
 add_to_bashrc "source $WS/install/setup.bash"

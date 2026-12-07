@@ -1,14 +1,16 @@
 """
-nav.launch.py  -  run on the Raspberry Pi
+nav.launch.py  -  run on the Raspberry Pi  (POWER-SAVING version)
 
 Nav2 point-to-point navigation on the REAL robot, with the robot model:
 
     ros2 launch hexapod_bringup nav.launch.py                         # ~/maps/my_room.yaml
     ros2 launch hexapod_bringup nav.launch.py map:=~/maps/other.yaml
     ros2 launch hexapod_bringup nav.launch.py slam:=true              # map and navigate at once
+    ros2 launch hexapod_bringup nav.launch.py twin:=false             # least power: no leg model
 
 Light mode: only planner + controller + navigator (and map_server + AMCL on a
-saved map) so the Pi stays cool and the USB-powered ESP32 keeps its power.
+saved map). Power saving on top: robot model at 10 Hz, controller
+4 Hz, re-plan every 4 s, coarse local costmap (config/nav2_overrides.yaml).
 
 What starts:
     wifi bridge + robot model   (hexapod.launch.py)  -> /joint_states, TF of legs and laser
@@ -17,18 +19,13 @@ What starts:
     slam:=false  map_server + AMCL on the saved map, planner, controller, navigator
     slam:=true   slam_toolbox (live map), planner, controller, navigator
     cmd_vel_bridge  (nav mode)  -> nw / ns / na / nd / x
-                                   = wave gait only, stand before every change of direction
+                                   = nav gait, stand before every change of direction
 
-Replaces hexapod_mapping/navigate.launch.py (no fixed base_link -> laser any more,
-frames are base_footprint). Don't run it together with `hexapod`, `hexmap` or the
-old navigate launch: only one bridge may talk to the ESP32.
+Don't run it together with `hexapod` or `hexmap`: only one bridge may talk to the ESP32.
 
 Plan approval (approve:=true, default): click "2D Goal Pose" in RViz, the plan
 appears in hexcon (and as /hexapod/preview_path in RViz); type `go` to start,
 `cancel` to drop it. approve:=false = start at once like before.
-
-Watch and send goals from the laptop:
-    rviz2 -d /opt/ros/jazzy/share/nav2_bringup/rviz/nav2_default_view.rviz
 """
 
 import os
@@ -43,6 +40,7 @@ from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 # the RPLIDAR C1's permanent name on the Pi
 LIDAR_PORT = ('/dev/serial/by-id/usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge_Controller_'
@@ -142,13 +140,19 @@ def generate_launch_description():
         DeclareLaunchArgument('host', default_value='auto',
                               description='ESP32 address for the bridge'),
         DeclareLaunchArgument('lidar_port', default_value=LIDAR_PORT),
+        DeclareLaunchArgument('twin', default_value='true',
+                              description='false = no moving leg model (saves power)'),
+        DeclareLaunchArgument('twin_hz', default_value='10.0'),
+        DeclareLaunchArgument('odom_hz', default_value='10.0',
+                              description='rf2o laser odometry rate (lower = less power)'),
 
         # wifi bridge + robot_state_publisher (the robot model)
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(me, 'launch', 'hexapod.launch.py')),
             launch_arguments={'host': LaunchConfiguration('host'),
                               'laser_yaw': LaunchConfiguration('laser_yaw'),
-                              'twin': 'true'}.items(),
+                              'twin': LaunchConfiguration('twin'),
+                              'twin_hz': LaunchConfiguration('twin_hz')}.items(),
         ),
 
         # RPLIDAR C1
@@ -182,7 +186,7 @@ def generate_launch_description():
                     'base_frame_id': 'base_footprint',
                     'odom_frame_id': 'odom',
                     'init_pose_from_topic': '',
-                    'freq': 10.0,
+                    'freq': ParameterValue(LaunchConfiguration('odom_hz'), value_type=float),
                 }],
             ),
         ]),
@@ -200,7 +204,7 @@ def generate_launch_description():
                                                       "'.lower() not in ('true', '1')"])}],
         ),
 
-        # Nav2 /cmd_vel -> nw / ns / na / nd / x  (wave gait, stand before turns)
+        # Nav2 /cmd_vel -> nw / ns / na / nd / x  (nav gait, stand before turns)
         Node(
             package='hexapod_bringup',
             executable='cmd_vel_bridge',

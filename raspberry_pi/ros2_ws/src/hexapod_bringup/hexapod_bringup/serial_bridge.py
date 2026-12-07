@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-serial_bridge.py
+serial_bridge.py  (power-saving version)
 
 Bridges ROS 2 to the hexapod's ESP32 over wifi (TCP).
 
@@ -13,9 +13,13 @@ The firmware reports every commanded joint angle as a line
 "J c0 f0 t0 ... c5 f5 t5 g" (degrees, 90 = neutral; g = gripper servo).
 Those lines become /joint_states for robot_state_publisher, so the
 RViz model moves with the real robot. They are not echoed as feedback.
-If no report has arrived for a second (old firmware, robot off, link
-down), the last known pose (at start: the all-90 stance) is repeated
-twice a second so the model never loses its legs in RViz.
+
+Power saving: the ESP32 reports ~25 times a second while walking; the
+bridge sends at most `twin_hz` joint states a second (default 10), always
+the newest pose, so the model stays smooth but the Pi, robot_state_publisher,
+TF and the Wi-Fi to the laptop carry less than half the traffic.
+If no report has arrived for a second (robot off, link down), the last known
+pose is repeated twice a second so the model never loses its legs in RViz.
 
 Parameters:
     host       ESP32 address, or "auto" to discover it (default)
@@ -25,6 +29,7 @@ Parameters:
     timeout    socket read timeout in seconds (0.2)
     retry      seconds between reconnection attempts (2.0)
     joint_states  publish /joint_states from the twin reports (true)
+    twin_hz    max joint_states per second (10.0)
 
 Discovery order when host is "auto": mDNS name, then the last address
 that worked, then a scan of every subnet this machine is attached to.
@@ -66,6 +71,7 @@ class SerialBridge(Node):
         self.declare_parameter('retry', 2.0)
         self.declare_parameter('echo_feedback', True)
         self.declare_parameter('joint_states', True)
+        self.declare_parameter('twin_hz', 10.0)
 
         self.host = self.get_parameter('host').value
         self.mdns_name = self.get_parameter('mdns_name').value
@@ -75,6 +81,7 @@ class SerialBridge(Node):
         self.retry = float(self.get_parameter('retry').value)
         self.echo = bool(self.get_parameter('echo_feedback').value)
         self.publish_joints = bool(self.get_parameter('joint_states').value)
+        self.twin_hz = max(1.0, float(self.get_parameter('twin_hz').value))
 
         self.sock = None
         self.sock_lock = threading.Lock()
@@ -85,10 +92,12 @@ class SerialBridge(Node):
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.feedback_pub = self.create_publisher(String, 'hexapod/feedback', 10)
         self.link_pub = self.create_publisher(Bool, 'hexapod/link', latched)
-        self.joint_pub = self.create_publisher(JointState, 'joint_states', 10)
+        self.joint_pub = self.create_publisher(JointState, 'joint_states', 5)
         self.last_joints = [0.0] * len(LEG_JOINTS) + [0.0]     # stance, gripper open
         self.last_twin = 0.0
+        self.twin_dirty = False
         if self.publish_joints:
+            self.create_timer(1.0 / self.twin_hz, self.flush_twin)   # newest pose, at most twin_hz
             self.create_timer(0.5, self.hold_pose)
         self.set_linked(False)
 
@@ -97,7 +106,7 @@ class SerialBridge(Node):
         self.worker = threading.Thread(target=self.link_loop, daemon=True)
         self.worker.start()
 
-        self.get_logger().info('bridge started, publish to /hexapod/command')
+        self.get_logger().info(f'bridge started (twin {self.twin_hz:.0f} Hz), publish to /hexapod/command')
 
     def set_linked(self, state: bool):
         if state == self.linked:
@@ -168,7 +177,7 @@ class SerialBridge(Node):
 
         self.log('info', f'scanning {len(targets)} addresses on port {self.port}')
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=64) as pool:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:
             for address, ok in zip(targets, pool.map(self.probe, targets)):
                 if ok:
                     return address
@@ -240,8 +249,8 @@ class SerialBridge(Node):
             threading.Event().wait(self.retry)
 
     def on_twin(self, line: str):
-        """'J c0 f0 t0 ... c5 f5 t5 g' -> /joint_states"""
-        if not self.publish_joints or not rclpy.ok():
+        """'J c0 f0 t0 ... c5 f5 t5 g' -> newest pose (sent by flush_twin)"""
+        if not self.publish_joints:
             return
         try:
             vals = [float(v) for v in line.split()[1:]]
@@ -254,9 +263,16 @@ class SerialBridge(Node):
         jaw = math.radians((GRIPPER_OPEN - vals[-1]) / 2.0)
         self.last_joints = legs + [min(max(jaw, 0.0), JAW_MAX)]
         self.last_twin = self.get_clock().now().nanoseconds / 1e9
-        self.send_joints()
+        self.twin_dirty = True
+
+    def flush_twin(self):
+        if self.twin_dirty:
+            self.twin_dirty = False
+            self.send_joints()
 
     def send_joints(self):
+        if not rclpy.ok():
+            return
         msg = JointState()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.name = LEG_JOINTS + ['gripper_joint']
@@ -274,7 +290,7 @@ class SerialBridge(Node):
         buf = b''
         while self.running and self.sock is not None:
             try:
-                chunk = self.sock.recv(512)
+                chunk = self.sock.recv(1024)
             except socket.timeout:
                 continue
             except OSError:

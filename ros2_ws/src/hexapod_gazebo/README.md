@@ -26,3 +26,14 @@ In RViz click **Nav2 Goal** and drag to set where and which way to face.
 - Settings: Nav2's own defaults + `config/nav2_overrides.yaml`.
 - Controller: Rotation Shim (turn in place to face the path) + Regulated Pure Pursuit (walk along it).
 - `cmd_vel_bridge` turns Nav2's velocity into the gait's w / s / a / d / x.
+
+## Big world (24 x 16 m)
+
+`worlds/big_world.sdf`: a building with a central hall (robot starts at 0,0), a west wing
+with two rooms (shelves, crates) and an east wing with three rooms (pillars, L-shaped
+walls, tanks). Doorways are 1.8 m wide. Made by `tools/make_big_world.py`.
+
+```bash
+ros2 launch hexapod_gazebo gazebo.launch.py slam:=true world:=big_world   # map it
+ros2 launch hexapod_gazebo nav.launch.py slam:=true world:=big_world      # map + Nav2
+```

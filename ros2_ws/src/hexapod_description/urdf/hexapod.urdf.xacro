@@ -20,7 +20,8 @@
     tibia +  foot curls in toward the body
   gripper_joint: 0 = open (150 deg), upper limit = closed (100 deg)
 
-  Not in the CAD, so placed by hand:  gripper, imu_link, battery mass.
+  Gripper: from its own CAD (meshes/gripper_*.stl), see the GRIPPER section.
+  Not in the CAD, so placed by hand:  gripper mounting position, imu_link, battery mass.
 -->
 <robot name="hexapod" xmlns:xacro="http://www.ros.org/wiki/xacro">
 
@@ -37,8 +38,11 @@
   <xacro:property name="servo_effort" value="$(arg servo_effort)"/>
   <xacro:property name="servo_speed"  value="5.0"/>   <!-- rad/s -->
 
-  <material name="print"><color rgba="0.95 0.50 0.10 1"/></material>
-  <material name="frame"><color rgba="0.30 0.30 0.32 1"/></material>
+  <!-- colours of the real robot -->
+  <material name="print"><color rgba="0.93 0.93 0.91 1"/></material>        <!-- white PLA: middle and back legs -->
+  <material name="print_black"><color rgba="0.07 0.07 0.07 1"/></material>  <!-- black PLA: front legs (0, 3) -->
+  <material name="foot_pad"><color rgba="0.85 0.15 0.18 1"/></material>    <!-- red rubber feet -->
+  <material name="frame"><color rgba="0.10 0.10 0.11 1"/></material>
   <material name="servo"><color rgba="0.08 0.08 0.08 1"/></material>
   <material name="horn"><color rgba="0.92 0.92 0.92 1"/></material>
   <material name="lidar"><color rgba="0.10 0.10 0.12 1"/></material>
@@ -55,12 +59,12 @@
   </joint>
   <link name="base_link">
     <xacro:if value="${use_meshes}">
-      <visual><geometry><mesh filename="package://hexapod_description/meshes/base_camera.stl"/></geometry><material name="camera"/></visual>
+      <visual><origin rpy="0 0 ${pi}"/><geometry><mesh filename="package://hexapod_description/meshes/base_camera.stl"/></geometry><material name="camera"/></visual>
       <visual><geometry><mesh filename="package://hexapod_description/meshes/base_pca.stl"/></geometry><material name="pca"/></visual>
       <visual><geometry><mesh filename="package://hexapod_description/meshes/base_servo.stl"/></geometry><material name="servo"/></visual>
       <visual><geometry><mesh filename="package://hexapod_description/meshes/base_lidar.stl"/></geometry><material name="lidar"/></visual>
       <visual><geometry><mesh filename="package://hexapod_description/meshes/base_board.stl"/></geometry><material name="board"/></visual>
-      <visual><geometry><mesh filename="package://hexapod_description/meshes/base_frame.stl"/></geometry><material name="frame"/></visual>
+      <visual><geometry><mesh filename="package://hexapod_description/meshes/base_frame_upper.stl"/></geometry><material name="frame"/></visual>
     </xacro:if>
     <xacro:unless value="${use_meshes}">
       <visual><origin xyz="0.00012 -0.00012 0.00575"/><geometry><box size="0.28753 0.33717 0.0588"/></geometry><material name="frame"/></visual>
@@ -79,11 +83,11 @@
   </joint>
   <link name="leg0_coxa_link">
     <xacro:if value="${use_meshes}">
-      <visual><geometry><mesh filename="package://hexapod_description/meshes/leg0_coxa_print.stl"/></geometry><material name="print"/></visual>
+      <visual><geometry><mesh filename="package://hexapod_description/meshes/leg0_coxa_print.stl"/></geometry><material name="print_black"/></visual>
       <visual><geometry><mesh filename="package://hexapod_description/meshes/leg0_coxa_horn.stl"/></geometry><material name="horn"/></visual>
     </xacro:if>
     <xacro:unless value="${use_meshes}">
-      <visual><origin xyz="0.03454 0.00037 0.00185"/><geometry><box size="0.12815 0.05863 0.058"/></geometry><material name="print"/></visual>
+      <visual><origin xyz="0.03454 0.00037 0.00185"/><geometry><box size="0.12815 0.05863 0.058"/></geometry><material name="print_black"/></visual>
     </xacro:unless>
     <collision><origin xyz="0.03454 0.00037 0.00185"/><geometry><box size="0.12815 0.05863 0.058"/></geometry></collision>
     <inertial><origin xyz="0.0346 -0.00098 0.00296"/><mass value="0.0266"/><inertia ixx="1.210e-05" ixy="4.194e-07" ixz="5.729e-07" iyy="3.599e-05" iyz="-2.742e-08" izz="3.611e-05"/></inertial>
@@ -97,10 +101,10 @@
   <link name="leg0_femur_link">
     <xacro:if value="${use_meshes}">
       <visual><geometry><mesh filename="package://hexapod_description/meshes/leg0_femur_servo.stl"/></geometry><material name="servo"/></visual>
-      <visual><geometry><mesh filename="package://hexapod_description/meshes/leg0_femur_print.stl"/></geometry><material name="print"/></visual>
+      <visual><geometry><mesh filename="package://hexapod_description/meshes/leg0_femur_print.stl"/></geometry><material name="print_black"/></visual>
     </xacro:if>
     <xacro:unless value="${use_meshes}">
-      <visual><origin xyz="0.03968 0.00019 0.00204"/><geometry><box size="0.12236 0.04757 0.036"/></geometry><material name="print"/></visual>
+      <visual><origin xyz="0.03968 0.00019 0.00204"/><geometry><box size="0.12236 0.04757 0.036"/></geometry><material name="print_black"/></visual>
     </xacro:unless>
     <collision><origin xyz="0.03968 0.00019 0.00204"/><geometry><box size="0.12236 0.04757 0.036"/></geometry></collision>
     <inertial><origin xyz="0.03971 -0.0009 0.00204"/><mass value="0.1363"/><inertia ixx="2.976e-05" ixy="-3.715e-07" ixz="-5.864e-13" iyy="1.814e-04" iyz="3.415e-14" izz="1.981e-04"/></inertial>
@@ -113,17 +117,19 @@
   </joint>
   <link name="leg0_tibia_link">
     <xacro:if value="${use_meshes}">
-      <visual><geometry><mesh filename="package://hexapod_description/meshes/leg0_tibia_print.stl"/></geometry><material name="print"/></visual>
+      <visual><geometry><mesh filename="package://hexapod_description/meshes/leg0_tibia_print.stl"/></geometry><material name="print_black"/></visual>
       <visual><geometry><mesh filename="package://hexapod_description/meshes/leg0_tibia_horn.stl"/></geometry><material name="horn"/></visual>
     </xacro:if>
     <xacro:unless value="${use_meshes}">
-      <visual><origin xyz="-0.00724 0.00065 -0.07113"/><geometry><box size="0.04444 0.05856 0.17653"/></geometry><material name="print"/></visual>
+      <visual><origin xyz="-0.00724 0.00065 -0.07113"/><geometry><box size="0.04444 0.05856 0.17653"/></geometry><material name="print_black"/></visual>
     </xacro:unless>
     <collision><origin xyz="-0.00724 0.00065 -0.06113"/><geometry><box size="0.04444 0.05856 0.15653"/></geometry></collision>
     <collision name="leg0_foot_collision"><origin xyz="-0.00419 0.00494 -0.15323"/><geometry><sphere radius="0.008"/></geometry></collision>
     <inertial><origin xyz="-0.00076 -0.00032 -0.06129"/><mass value="0.0372"/><inertia ixx="1.191e-04" ixy="5.006e-07" ixz="1.301e-06" iyy="1.101e-04" iyz="1.752e-06" izz="1.509e-05"/></inertial>
   </link>
-  <link name="leg0_foot"/>
+  <link name="leg0_foot">   <!-- red rubber cover, tools/make_foot_pads.py -->
+    <visual><geometry><mesh filename="package://hexapod_description/meshes/leg0_foot_pad.stl"/></geometry><material name="foot_pad"/></visual>
+  </link>
   <joint name="leg0_foot_joint" type="fixed">
     <parent link="leg0_tibia_link"/><child link="leg0_foot"/>
     <origin xyz="-0.00419 0.00494 -0.16123"/>
@@ -183,7 +189,9 @@
     <collision name="leg1_foot_collision"><origin xyz="-0.00419 0.00494 -0.15323"/><geometry><sphere radius="0.008"/></geometry></collision>
     <inertial><origin xyz="-0.00027 -0.00261 -0.06349"/><mass value="0.0372"/><inertia ixx="1.190e-04" ixy="4.386e-07" ixz="1.326e-06" iyy="1.101e-04" iyz="2.001e-06" izz="1.494e-05"/></inertial>
   </link>
-  <link name="leg1_foot"/>
+  <link name="leg1_foot">   <!-- red rubber cover, tools/make_foot_pads.py -->
+    <visual><geometry><mesh filename="package://hexapod_description/meshes/leg1_foot_pad.stl"/></geometry><material name="foot_pad"/></visual>
+  </link>
   <joint name="leg1_foot_joint" type="fixed">
     <parent link="leg1_tibia_link"/><child link="leg1_foot"/>
     <origin xyz="-0.00419 0.00494 -0.16123"/>
@@ -243,7 +251,9 @@
     <collision name="leg2_foot_collision"><origin xyz="-0.00419 0.00494 -0.15323"/><geometry><sphere radius="0.008"/></geometry></collision>
     <inertial><origin xyz="-0.00027 0.00097 -0.06349"/><mass value="0.0372"/><inertia ixx="1.189e-04" ixy="-4.515e-07" ixz="1.317e-06" iyy="1.100e-04" iyz="-1.998e-06" izz="1.485e-05"/></inertial>
   </link>
-  <link name="leg2_foot"/>
+  <link name="leg2_foot">   <!-- red rubber cover, tools/make_foot_pads.py -->
+    <visual><geometry><mesh filename="package://hexapod_description/meshes/leg2_foot_pad.stl"/></geometry><material name="foot_pad"/></visual>
+  </link>
   <joint name="leg2_foot_joint" type="fixed">
     <parent link="leg2_tibia_link"/><child link="leg2_foot"/>
     <origin xyz="-0.00419 0.00494 -0.16123"/>
@@ -259,11 +269,11 @@
   </joint>
   <link name="leg3_coxa_link">
     <xacro:if value="${use_meshes}">
-      <visual><geometry><mesh filename="package://hexapod_description/meshes/leg3_coxa_print.stl"/></geometry><material name="print"/></visual>
+      <visual><geometry><mesh filename="package://hexapod_description/meshes/leg3_coxa_print.stl"/></geometry><material name="print_black"/></visual>
       <visual><geometry><mesh filename="package://hexapod_description/meshes/leg3_coxa_horn.stl"/></geometry><material name="horn"/></visual>
     </xacro:if>
     <xacro:unless value="${use_meshes}">
-      <visual><origin xyz="0.03488 -0.00023 -0.00035"/><geometry><box size="0.12916 0.05814 0.058"/></geometry><material name="print"/></visual>
+      <visual><origin xyz="0.03488 -0.00023 -0.00035"/><geometry><box size="0.12916 0.05814 0.058"/></geometry><material name="print_black"/></visual>
     </xacro:unless>
     <collision><origin xyz="0.03488 -0.00023 -0.00035"/><geometry><box size="0.12916 0.05814 0.058"/></geometry></collision>
     <inertial><origin xyz="0.03536 0.00099 0.00087"/><mass value="0.0266"/><inertia ixx="1.181e-05" ixy="-5.611e-07" ixz="6.627e-07" iyy="3.604e-05" iyz="3.341e-08" izz="3.614e-05"/></inertial>
@@ -277,10 +287,10 @@
   <link name="leg3_femur_link">
     <xacro:if value="${use_meshes}">
       <visual><geometry><mesh filename="package://hexapod_description/meshes/leg3_femur_servo.stl"/></geometry><material name="servo"/></visual>
-      <visual><geometry><mesh filename="package://hexapod_description/meshes/leg3_femur_print.stl"/></geometry><material name="print"/></visual>
+      <visual><geometry><mesh filename="package://hexapod_description/meshes/leg3_femur_print.stl"/></geometry><material name="print_black"/></visual>
     </xacro:if>
     <xacro:unless value="${use_meshes}">
-      <visual><origin xyz="0.04052 0.00123 -0.00016"/><geometry><box size="0.12237 0.04754 0.036"/></geometry><material name="print"/></visual>
+      <visual><origin xyz="0.04052 0.00123 -0.00016"/><geometry><box size="0.12237 0.04754 0.036"/></geometry><material name="print_black"/></visual>
     </xacro:unless>
     <collision><origin xyz="0.04052 0.00123 -0.00016"/><geometry><box size="0.12237 0.04754 0.036"/></geometry></collision>
     <inertial><origin xyz="0.04055 0.00151 -0.00016"/><mass value="0.1310"/><inertia ixx="2.689e-05" ixy="3.455e-07" ixz="-6.187e-13" iyy="1.747e-04" iyz="-2.169e-13" izz="1.897e-04"/></inertial>
@@ -293,17 +303,19 @@
   </joint>
   <link name="leg3_tibia_link">
     <xacro:if value="${use_meshes}">
-      <visual><geometry><mesh filename="package://hexapod_description/meshes/leg3_tibia_print.stl"/></geometry><material name="print"/></visual>
+      <visual><geometry><mesh filename="package://hexapod_description/meshes/leg3_tibia_print.stl"/></geometry><material name="print_black"/></visual>
       <visual><geometry><mesh filename="package://hexapod_description/meshes/leg3_tibia_horn.stl"/></geometry><material name="horn"/></visual>
     </xacro:if>
     <xacro:unless value="${use_meshes}">
-      <visual><origin xyz="-0.0064 -0.00099 -0.07333"/><geometry><box size="0.04442 0.05809 0.17653"/></geometry><material name="print"/></visual>
+      <visual><origin xyz="-0.0064 -0.00099 -0.07333"/><geometry><box size="0.04442 0.05809 0.17653"/></geometry><material name="print_black"/></visual>
     </xacro:unless>
     <collision><origin xyz="-0.0064 -0.00099 -0.06333"/><geometry><box size="0.04442 0.05809 0.15653"/></geometry></collision>
     <collision name="leg3_foot_collision"><origin xyz="-0.00419 -0.00494 -0.15323"/><geometry><sphere radius="0.008"/></geometry></collision>
     <inertial><origin xyz="0.00007 -0.00014 -0.06349"/><mass value="0.0372"/><inertia ixx="1.189e-04" ixy="-4.593e-07" ixz="1.306e-06" iyy="1.101e-04" iyz="-2.004e-06" izz="1.490e-05"/></inertial>
   </link>
-  <link name="leg3_foot"/>
+  <link name="leg3_foot">   <!-- red rubber cover, tools/make_foot_pads.py -->
+    <visual><geometry><mesh filename="package://hexapod_description/meshes/leg3_foot_pad.stl"/></geometry><material name="foot_pad"/></visual>
+  </link>
   <joint name="leg3_foot_joint" type="fixed">
     <parent link="leg3_tibia_link"/><child link="leg3_foot"/>
     <origin xyz="-0.00419 -0.00494 -0.16123"/>
@@ -363,7 +375,9 @@
     <collision name="leg4_foot_collision"><origin xyz="-0.00419 -0.00494 -0.15323"/><geometry><sphere radius="0.008"/></geometry></collision>
     <inertial><origin xyz="-0.0005 0.00167 -0.06349"/><mass value="0.0372"/><inertia ixx="1.190e-04" ixy="-4.463e-07" ixz="1.328e-06" iyy="1.101e-04" iyz="-1.939e-06" izz="1.499e-05"/></inertial>
   </link>
-  <link name="leg4_foot"/>
+  <link name="leg4_foot">   <!-- red rubber cover, tools/make_foot_pads.py -->
+    <visual><geometry><mesh filename="package://hexapod_description/meshes/leg4_foot_pad.stl"/></geometry><material name="foot_pad"/></visual>
+  </link>
   <joint name="leg4_foot_joint" type="fixed">
     <parent link="leg4_tibia_link"/><child link="leg4_foot"/>
     <origin xyz="-0.00419 -0.00494 -0.16123"/>
@@ -423,7 +437,9 @@
     <collision name="leg5_foot_collision"><origin xyz="-0.00419 -0.00494 -0.15323"/><geometry><sphere radius="0.008"/></geometry></collision>
     <inertial><origin xyz="-0.00045 0.00094 -0.06349"/><mass value="0.0372"/><inertia ixx="1.190e-04" ixy="-4.612e-07" ixz="1.317e-06" iyy="1.100e-04" iyz="-1.935e-06" izz="1.490e-05"/></inertial>
   </link>
-  <link name="leg5_foot"/>
+  <link name="leg5_foot">   <!-- red rubber cover, tools/make_foot_pads.py -->
+    <visual><geometry><mesh filename="package://hexapod_description/meshes/leg5_foot_pad.stl"/></geometry><material name="foot_pad"/></visual>
+  </link>
   <joint name="leg5_foot_joint" type="fixed">
     <parent link="leg5_tibia_link"/><child link="leg5_foot"/>
     <origin xyz="-0.00419 -0.00494 -0.16123"/>
@@ -438,11 +454,11 @@
     <origin xyz="-0.00448 -0.00012 0.06458" rpy="0 0 $(arg laser_yaw)"/>
   </joint>
 
-  <!-- ESP-EYE camera on the front, looking forward -->
+  <!-- camera moved to the BACK (CAD has it at the front): above the gripper, looking backward -->
   <link name="camera_link"/>
   <joint name="camera_joint" type="fixed">
     <parent link="base_link"/><child link="camera_link"/>
-    <origin xyz="0.0997 0.00414 0.03431"/>
+    <origin xyz="-0.0997 -0.00414 0.03431" rpy="0 0 ${pi}"/>
   </joint>
   <link name="camera_optical_frame"/>
   <joint name="camera_optical_joint" type="fixed">
@@ -459,42 +475,137 @@
     <origin xyz="0 0 -0.0237"/>
   </joint>
 
+  <!-- ============================= WOODEN BASE ============================= -->
+  <!-- The real robot has a WOODEN lower plate instead of the printed one in the CAD:
+       a flat plate along the outer corners of the leg tabs (78 % size), thicker. meshes/wood_base.stl and base_frame_upper.stl
+       (frame without the PLA lower plate) come from tools/make_wood_base.py.
+       Wood thickness (now 8 mm): run tools/make_wood_base.py with the thickness option -->
+  <material name="wood"><color rgba="0.76 0.60 0.40 1"/></material>
+  <link name="wood_base">
+    <xacro:if value="${use_meshes}">
+      <visual><geometry><mesh filename="package://hexapod_description/meshes/wood_base.stl"/></geometry><material name="wood"/></visual>
+    </xacro:if>
+    <xacro:unless value="${use_meshes}">
+      <visual><origin xyz="0 0 -0.0247"/><geometry><box size="0.25 0.29 0.008"/></geometry><material name="wood"/></visual>
+    </xacro:unless>
+    <inertial><origin xyz="0 0 -0.0247"/><mass value="0.150"/>
+      <inertia ixx="1.1e-3" ixy="0" ixz="0" iyy="8.0e-4" iyz="0" izz="1.9e-3"/></inertial>
+  </link>
+  <joint name="wood_base_joint" type="fixed">
+    <parent link="base_link"/><child link="wood_base"/>
+    <origin xyz="0 0 0"/>
+  </joint>
+
   <!-- ============================= GRIPPER ============================= -->
-  <!-- SG90 gripper: NOT IN THE CAD - simple placeholder at the BACK, jaws pointing backward -->
-  <xacro:property name="jaw_travel" value="${radians(50)/2}"/>
+  <!-- SG90 parallel gripper from its own CAD (meshes/gripper_*.stl, exported in one
+       assembly frame, mm). Mounted at the BACK of the base, jaws pointing backward.
+
+       gripper_assembly = the CAD frame of the gripper STLs:
+         X  jaws point to -X        Y  up (base plate at Y = 0, gears on top)
+         Z  the jaws open/close along Z, centre line at Z = -18.76 mm
+       In the CAD files the jaws are CLOSED (servo 100 deg).
+
+       Mechanism: the servo turns one gear, the two gears turn opposite ways, each gear
+       lever and its idler arm form a parallelogram, so each jaw slides sideways while
+       staying parallel. URDF cannot hold the closed loop, so every moving part is a
+       mimic joint of gripper_joint (each jaw's share of the servo travel, as before):
+         gripper_joint = 0          open   (servo 150 deg)
+         gripper_joint = jaw_travel closed (servo 100 deg)
+         gear / arm angle = open angle - 2 * gripper_joint   (0 = the CAD pose)
+
+       Mounted with the flange (CAD X = 49.62 mm) bolted against the solid back wall of the body
+       (x = -0.0664 m; the thin upper plate overhangs it to -0.0924), resting ON the wooden base (bottom at z = -0.0207, the top of the wood). To fit the real robot,
+       change gripper_xyz / gripper_rpy below:
+         gripper_xyz   where the CAD origin sits in base_link (m)
+         gripper_rpy   ${pi/2} 0 0 = gears up; use ${-pi/2} 0 0 if the gripper is mounted upside down -->
+  <xacro:property name="jaw_travel"     value="${radians(50)/2}"/>
+  <xacro:property name="grip_open"      value="${2*jaw_travel}"/>
+  <!-- gripper_tilt: degrees the jaws point DOWN (0 = level). The gripper turns about the
+       top edge of its flange, which stays on the body at (-0.0664, 0, 0.0043). -->
+  <xacro:property name="gripper_tilt"   value="0"/>
+  <xacro:property name="_ga"            value="${-radians(gripper_tilt)}"/>
+  <xacro:property name="gripper_xyz"    value="${-0.0664 - (0.04962*cos(_ga) + 0.025*sin(_ga))} -0.01876 ${0.0043 - (-0.04962*sin(_ga) + 0.025*cos(_ga))}"/>
+  <xacro:property name="gripper_rpy"    value="${pi/2} ${_ga} 0"/>
+  <xacro:property name="gmesh"          value="package://hexapod_description/meshes/gripper_"/>
+  <material name="gripper_black"><color rgba="0.06 0.06 0.06 1"/></material>
+
+  <xacro:macro name="tiny_inertial" params="mass">
+    <inertial><mass value="${mass}"/>
+      <inertia ixx="1e-7" ixy="0" ixz="0" iyy="1e-7" iyz="0" izz="1e-7"/></inertial>
+  </xacro:macro>
 
   <link name="gripper_base">
-    <visual><geometry><box size="0.023 0.033 0.012"/></geometry><material name="servo"/></visual>
-    <collision><geometry><box size="0.023 0.033 0.012"/></geometry></collision>
+    <xacro:if value="${use_meshes}">
+      <visual><origin xyz="0 0 0"/><geometry><mesh filename="${gmesh}base_plate.stl" scale="0.001 0.001 0.001"/></geometry><material name="gripper_black"/></visual>
+    </xacro:if>
+    <xacro:unless value="${use_meshes}">
+      <visual><origin xyz="0.0256 0.00175 -0.01876"/><geometry><box size="0.040 0.0035 0.050"/></geometry><material name="gripper_black"/></visual>
+    </xacro:unless>
+    <!-- base plate + mounting flange -->
+    <collision><origin xyz="0.0256 0.00175 -0.01876"/><geometry><box size="0.040 0.0035 0.050"/></geometry></collision>
+    <collision><origin xyz="0.04762 0.0125 -0.01876"/><geometry><box size="0.004 0.025 0.050"/></geometry></collision>
+    <inertial><origin xyz="0.0276 0.005 -0.01876"/><mass value="0.020"/>
+      <inertia ixx="4e-6" ixy="0" ixz="0" iyy="7e-6" iyz="0" izz="4e-6"/></inertial>
   </link>
   <joint name="gripper_mount" type="fixed">
     <parent link="base_link"/><child link="gripper_base"/>
-    <origin xyz="-0.1559 0 -0.0137" rpy="0 0 ${pi}"/>
+    <origin xyz="${gripper_xyz}" rpy="${gripper_rpy}"/>
   </joint>
 
-  <xacro:macro name="jaw" params="name">
-    <link name="${name}">
-      <visual><origin xyz="0.020 0 0"/><geometry><box size="0.040 0.004 0.012"/></geometry><material name="print"/></visual>
-      <collision><origin xyz="0.020 0 0"/><geometry><box size="0.040 0.004 0.012"/></geometry></collision>
-      <inertial><origin xyz="0.020 0 0"/><mass value="0.005"/>
-        <inertia ixx="1e-7" ixy="0" ixz="0" iyy="7e-7" iyz="0" izz="7e-7"/></inertial>
-    </link>
-  </xacro:macro>
-  <xacro:jaw name="gripper_left_jaw"/>
-  <xacro:jaw name="gripper_right_jaw"/>
-
+  <!-- driven joint: what /joint_states and the Gazebo controller set (no parts of its own) -->
+  <link name="gripper_drive"><xacro:tiny_inertial mass="0.001"/></link>
   <joint name="gripper_joint" type="revolute">
-    <parent link="gripper_base"/><child link="gripper_left_jaw"/>
-    <origin xyz="0.012 0.012 0" rpy="0 0 ${jaw_travel}"/>
-    <axis xyz="0 0 -1"/>
+    <parent link="gripper_base"/><child link="gripper_drive"/>
+    <origin xyz="0.02962 0 -0.00776"/>
+    <axis xyz="0 1 0"/>
     <limit lower="0" upper="${jaw_travel}" effort="0.18" velocity="5.0"/>
   </joint>
-  <joint name="gripper_right_joint" type="revolute">
-    <parent link="gripper_base"/><child link="gripper_right_jaw"/>
-    <origin xyz="0.012 -0.012 0" rpy="0 0 ${-jaw_travel}"/>
-    <axis xyz="0 0 1"/>
-    <limit lower="0" upper="${jaw_travel}" effort="0.18" velocity="5.0"/>
-    <mimic joint="gripper_joint" multiplier="1" offset="0"/>
-  </joint>
+
+  <!-- one moving part: link frame at its pivot (px, pz in the parent frame); vx, vz shift the
+       mesh back to the CAD origin, so it sits in the CAD pose when the total angle is zero -->
+  <xacro:macro name="grip_part" params="name mesh parent px pz vx vz rpy_y mult mass color box_xyz box_size collide">
+    <link name="${name}">
+      <xacro:if value="${use_meshes}">
+        <visual><origin xyz="${vx} 0 ${vz}"/><geometry><mesh filename="${gmesh}${mesh}.stl" scale="0.001 0.001 0.001"/></geometry><material name="${color}"/></visual>
+      </xacro:if>
+      <xacro:unless value="${use_meshes}">
+        <visual><origin xyz="${box_xyz}"/><geometry><box size="${box_size}"/></geometry><material name="${color}"/></visual>
+      </xacro:unless>
+      <xacro:if value="${collide}">
+        <collision><origin xyz="${box_xyz}"/><geometry><box size="${box_size}"/></geometry></collision>
+      </xacro:if>
+      <xacro:tiny_inertial mass="${mass}"/>
+    </link>
+    <joint name="${name}_joint" type="revolute">
+      <parent link="${parent}"/><child link="${name}"/>
+      <origin xyz="${px} 0 ${pz}" rpy="0 ${rpy_y} 0"/>
+      <axis xyz="0 1 0"/>
+      <limit lower="${-pi}" upper="${pi}" effort="0.18" velocity="10.0"/>
+      <mimic joint="gripper_joint" multiplier="${mult}" offset="0"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- right side (+Z half): gear turns +, so it opens toward +Z -->
+  <xacro:grip_part name="gripper_right_gear" mesh="gear_right" parent="gripper_base"
+                   px="0.02962" pz="-0.00776" vx="-0.02962" vz="0.00776" rpy_y="${grip_open}" mult="-2" mass="0.004" color="gripper_black"
+                   box_xyz="-0.015 0.010 0" box_size="0.030 0.004 0.005" collide="false"/>
+  <xacro:grip_part name="gripper_right_arm" mesh="arm_right" parent="gripper_base"
+                   px="0.00962" pz="-0.01426" vx="-0.00962" vz="0.01426" rpy_y="${grip_open}" mult="-2" mass="0.002" color="gripper_black"
+                   box_xyz="-0.015 0.010 0" box_size="0.035 0.004 0.005" collide="false"/>
+  <!-- the jaw rides on the gear lever and turns back by the same angle: stays parallel -->
+  <xacro:grip_part name="gripper_right_jaw" mesh="jaw_right" parent="gripper_right_gear"
+                   px="-0.030" pz="0" vx="0.00038" vz="0.00776" rpy_y="${-grip_open}" mult="2" mass="0.004" color="gripper_black"
+                   box_xyz="-0.01975 0.004 -0.00387" box_size="0.0445 0.008 0.0127" collide="true"/>
+
+  <!-- left side (-Z half): mirror image, everything turns the other way -->
+  <xacro:grip_part name="gripper_left_gear" mesh="gear_left" parent="gripper_base"
+                   px="0.02962" pz="-0.02976" vx="-0.02962" vz="0.02976" rpy_y="${-grip_open}" mult="2" mass="0.004" color="gripper_black"
+                   box_xyz="-0.015 0.010 0" box_size="0.030 0.004 0.005" collide="false"/>
+  <xacro:grip_part name="gripper_left_arm" mesh="arm_left" parent="gripper_base"
+                   px="0.00962" pz="-0.02326" vx="-0.00962" vz="0.02326" rpy_y="${-grip_open}" mult="2" mass="0.002" color="gripper_black"
+                   box_xyz="-0.015 0.010 0" box_size="0.035 0.004 0.005" collide="false"/>
+  <xacro:grip_part name="gripper_left_jaw" mesh="jaw_left" parent="gripper_left_gear"
+                   px="-0.030" pz="0" vx="0.00038" vz="0.02976" rpy_y="${grip_open}" mult="-2" mass="0.004" color="gripper_black"
+                   box_xyz="-0.01975 0.004 0.00387" box_size="0.0445 0.008 0.0127" collide="true"/>
 
 </robot>

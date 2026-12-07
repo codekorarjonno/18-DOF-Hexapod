@@ -1,0 +1,16 @@
+#!/bin/bash
+source /opt/ros/jazzy/setup.bash
+source ~/ros2_ws/install/setup.bash
+export ROS_DOMAIN_ID=42
+pkill -f stream.py 2>/dev/null
+if ! ros2 node list 2>/dev/null | grep -q serial_bridge; then
+  echo "[hexfetch] no bridge running -> starting it here (log: /tmp/hexbridge.log)"
+  ros2 launch hexapod_bringup hexapod.launch.py > /tmp/hexbridge.log 2>&1 &
+  BRIDGE=$!
+  trap 'kill -INT $BRIDGE 2>/dev/null; wait $BRIDGE 2>/dev/null' EXIT
+  sleep 3
+else
+  echo "[hexfetch] bridge already running -> using it"
+fi
+ros2 run hexapod_bringup object_pick --ros-args \
+  --params-file ~/ros2_ws/install/hexapod_bringup/share/hexapod_bringup/config/pick.yaml "$@"

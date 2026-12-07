@@ -443,7 +443,9 @@ def f(x, nd=5):
     return ' '.join(f'{v:.{nd}f}'.rstrip('0').rstrip('.') if abs(v) > 1e-9 else '0' for v in np.atleast_1d(x))
 
 
-COLORS = dict(print='0.95 0.50 0.10 1', frame='0.30 0.30 0.32 1', servo='0.08 0.08 0.08 1',
+# colours of the real robot: white PLA legs, black front legs (0, 3), black frame, red feet
+COLORS = dict(print='0.93 0.93 0.91 1', print_black='0.07 0.07 0.07 1', foot_pad='0.85 0.15 0.18 1',
+              frame='0.10 0.10 0.11 1', servo='0.08 0.08 0.08 1',
               horn='0.92 0.92 0.92 1', lidar='0.10 0.10 0.12 1', board='0.10 0.45 0.25 1',
               pca='0.20 0.30 0.70 1', camera='0.05 0.05 0.05 1')
 
@@ -457,13 +459,19 @@ def link_xml(ln, foot=None):
     size = L['hi'] - L['lo']
     ctr = (L['hi'] + L['lo']) / 2
     out.append('    <xacro:if value="${use_meshes}">')
+    black_leg = ln.startswith(('leg0_', 'leg3_'))                    # front legs are black PLA
     for mat, fn in L['files'].items():
-        out.append(f'      <visual><geometry><mesh filename="package://hexapod_description/meshes/{fn}"/></geometry>'
+        if black_leg and mat == 'print':
+            mat = 'print_black'
+        turn = '<origin rpy="0 0 ${pi}"/>' if fn == 'base_camera.stl' else ''   # camera moved to the back
+        if fn == 'base_frame.stl':                     # real robot: wooden lower plate, see make_wood_base.py
+            fn = 'base_frame_upper.stl'
+        out.append(f'      <visual>{turn}<geometry><mesh filename="package://hexapod_description/meshes/{fn}"/></geometry>'
                    f'<material name="{mat}"/></visual>')
     out.append('    </xacro:if>')
     out.append('    <xacro:unless value="${use_meshes}">')
     out.append(f'      <visual><origin xyz="{f(ctr)}"/><geometry><box size="{f(size)}"/></geometry>'
-               f'<material name="{"frame" if ln == "base_link" else "print"}"/></visual>')
+               f'<material name="{"frame" if ln == "base_link" else ("print_black" if black_leg else "print")}"/></visual>')
     out.append('    </xacro:unless>')
     if foot is None:
         out.append(f'    <collision><origin xyz="{f(ctr)}"/><geometry><box size="{f(size)}"/></geometry></collision>')
@@ -517,7 +525,8 @@ w('''<!--
     tibia +  foot curls in toward the body
   gripper_joint: 0 = open (150 deg), upper limit = closed (100 deg)
 
-  Not in the CAD, so placed by hand:  gripper, imu_link, battery mass.
+  Gripper: from its own CAD (meshes/gripper_*.stl), see the GRIPPER section.
+  Not in the CAD, so placed by hand:  gripper mounting position, imu_link, battery mass.
 -->''')
 w('<robot name="hexapod" xmlns:xacro="http://www.ros.org/wiki/xacro">')
 w('''
@@ -557,7 +566,9 @@ for L in legs:
     w(link_xml(f'leg{n}_femur_link'))
     w(joint(f'leg{n}_tibia_joint', f'leg{n}_femur_link', f'leg{n}_tibia_link', tib_xyz, [0, 0, 0], [0, 1, 0]))
     w(link_xml(f'leg{n}_tibia_link', foot=foot_xyz))
-    w(f'  <link name="leg{n}_foot"/>')
+    w(f'  <link name="leg{n}_foot">   <!-- red rubber cover, tools/make_foot_pads.py -->\n'
+      f'    <visual><geometry><mesh filename="package://hexapod_description/meshes/leg{n}_foot_pad.stl"/></geometry>'
+      f'<material name="foot_pad"/></visual>\n  </link>')
     w(f'  <joint name="leg{n}_foot_joint" type="fixed">\n    <parent link="leg{n}_tibia_link"/><child link="leg{n}_foot"/>\n'
       f'    <origin xyz="{f(foot_xyz)}"/>\n  </joint>')
 
@@ -573,11 +584,11 @@ w(f'''
     <origin xyz="{f(np.r_[lidar_xy, laser_z] / 1000)}" rpy="0 0 $(arg laser_yaw)"/>
   </joint>
 
-  <!-- ESP-EYE camera on the front, looking forward -->
+  <!-- camera moved to the BACK (CAD has it at the front): above the gripper, looking backward -->
   <link name="camera_link"/>
   <joint name="camera_joint" type="fixed">
     <parent link="base_link"/><child link="camera_link"/>
-    <origin xyz="{f(cam_xyz / 1000)}"/>
+    <origin xyz="{f(np.r_[-cam_xyz[0], -cam_xyz[1], cam_xyz[2]] / 1000)}" rpy="0 0 ${{pi}}"/>
   </joint>
   <link name="camera_optical_frame"/>
   <joint name="camera_optical_joint" type="fixed">
@@ -594,43 +605,138 @@ w(f'''
     <origin xyz="0 0 {base_lo[2]:.4f}"/>
   </joint>
 
+  <!-- ============================= WOODEN BASE ============================= -->
+  <!-- The real robot has a WOODEN lower plate instead of the printed one in the CAD:
+       a flat plate along the outer corners of the leg tabs (78 % size), thicker. meshes/wood_base.stl and base_frame_upper.stl
+       (frame without the PLA lower plate) come from tools/make_wood_base.py.
+       Wood thickness (now 8 mm): run tools/make_wood_base.py with the thickness option -->
+  <material name="wood"><color rgba="0.76 0.60 0.40 1"/></material>
+  <link name="wood_base">
+    <xacro:if value="${{use_meshes}}">
+      <visual><geometry><mesh filename="package://hexapod_description/meshes/wood_base.stl"/></geometry><material name="wood"/></visual>
+    </xacro:if>
+    <xacro:unless value="${{use_meshes}}">
+      <visual><origin xyz="0 0 -0.0247"/><geometry><box size="0.25 0.29 0.008"/></geometry><material name="wood"/></visual>
+    </xacro:unless>
+    <inertial><origin xyz="0 0 -0.0247"/><mass value="0.150"/>
+      <inertia ixx="1.1e-3" ixy="0" ixz="0" iyy="8.0e-4" iyz="0" izz="1.9e-3"/></inertial>
+  </link>
+  <joint name="wood_base_joint" type="fixed">
+    <parent link="base_link"/><child link="wood_base"/>
+    <origin xyz="0 0 0"/>
+  </joint>
+
   <!-- ============================= GRIPPER ============================= -->
-  <!-- SG90 gripper: NOT IN THE CAD - simple placeholder at the front -->
-  <xacro:property name="jaw_travel" value="${{radians(50)/2}}"/>
+  <!-- SG90 parallel gripper from its own CAD (meshes/gripper_*.stl, exported in one
+       assembly frame, mm). Mounted at the BACK of the base, jaws pointing backward.
+
+       gripper_assembly = the CAD frame of the gripper STLs:
+         X  jaws point to -X        Y  up (base plate at Y = 0, gears on top)
+         Z  the jaws open/close along Z, centre line at Z = -18.76 mm
+       In the CAD files the jaws are CLOSED (servo 100 deg).
+
+       Mechanism: the servo turns one gear, the two gears turn opposite ways, each gear
+       lever and its idler arm form a parallelogram, so each jaw slides sideways while
+       staying parallel. URDF cannot hold the closed loop, so every moving part is a
+       mimic joint of gripper_joint (each jaw's share of the servo travel, as before):
+         gripper_joint = 0          open   (servo 150 deg)
+         gripper_joint = jaw_travel closed (servo 100 deg)
+         gear / arm angle = open angle - 2 * gripper_joint   (0 = the CAD pose)
+
+       Mounted with the flange (CAD X = 49.62 mm) against the rib at the back of the body
+       (x = -0.0664 m, the solid back wall), resting ON the wooden base (bottom at z = -0.0207). To fit the real robot,
+       change gripper_xyz / gripper_rpy below:
+         gripper_xyz   where the CAD origin sits in base_link (m)
+         gripper_rpy   ${{pi/2}} 0 0 = gears up; use ${{-pi/2}} 0 0 if the gripper is mounted upside down -->
+  <xacro:property name="jaw_travel"     value="${{radians(50)/2}}"/>
+  <xacro:property name="grip_open"      value="${{2*jaw_travel}}"/>
+  <!-- gripper_tilt: degrees the jaws point DOWN (0 = level). The gripper turns about the
+       top edge of its flange, which stays on the body at (-0.0664, 0, 0.0043). -->
+  <xacro:property name="gripper_tilt"   value="0"/>
+  <xacro:property name="_ga"            value="${{-radians(gripper_tilt)}}"/>
+  <xacro:property name="gripper_xyz"    value="${{-0.0664 - (0.04962*cos(_ga) + 0.025*sin(_ga))}} -0.01876 ${{0.0043 - (-0.04962*sin(_ga) + 0.025*cos(_ga))}}"/>
+  <xacro:property name="gripper_rpy"    value="${{pi/2}} ${{_ga}} 0"/>
+  <xacro:property name="gmesh"          value="package://hexapod_description/meshes/gripper_"/>
+  <material name="gripper_black"><color rgba="0.06 0.06 0.06 1"/></material>
+
+  <xacro:macro name="tiny_inertial" params="mass">
+    <inertial><mass value="${{mass}}"/>
+      <inertia ixx="1e-7" ixy="0" ixz="0" iyy="1e-7" iyz="0" izz="1e-7"/></inertial>
+  </xacro:macro>
 
   <link name="gripper_base">
-    <visual><geometry><box size="0.023 0.033 0.012"/></geometry><material name="servo"/></visual>
-    <collision><geometry><box size="0.023 0.033 0.012"/></geometry></collision>
+    <xacro:if value="${{use_meshes}}">
+      <visual><origin xyz="0 0 0"/><geometry><mesh filename="${{gmesh}}base_plate.stl" scale="0.001 0.001 0.001"/></geometry><material name="gripper_black"/></visual>
+    </xacro:if>
+    <xacro:unless value="${{use_meshes}}">
+      <visual><origin xyz="0.0256 0.00175 -0.01876"/><geometry><box size="0.040 0.0035 0.050"/></geometry><material name="gripper_black"/></visual>
+    </xacro:unless>
+    <!-- base plate + mounting flange -->
+    <collision><origin xyz="0.0256 0.00175 -0.01876"/><geometry><box size="0.040 0.0035 0.050"/></geometry></collision>
+    <collision><origin xyz="0.04762 0.0125 -0.01876"/><geometry><box size="0.004 0.025 0.050"/></geometry></collision>
+    <inertial><origin xyz="0.0276 0.005 -0.01876"/><mass value="0.020"/>
+      <inertia ixx="4e-6" ixy="0" ixz="0" iyy="7e-6" iyz="0" izz="4e-6"/></inertial>
   </link>
   <joint name="gripper_mount" type="fixed">
     <parent link="base_link"/><child link="gripper_base"/>
-    <origin xyz="{gx:.4f} 0 {gz:.4f}"/>
+    <origin xyz="${{gripper_xyz}}" rpy="${{gripper_rpy}}"/>
   </joint>
 
-  <xacro:macro name="jaw" params="name">
-    <link name="${{name}}">
-      <visual><origin xyz="0.020 0 0"/><geometry><box size="0.040 0.004 0.012"/></geometry><material name="print"/></visual>
-      <collision><origin xyz="0.020 0 0"/><geometry><box size="0.040 0.004 0.012"/></geometry></collision>
-      <inertial><origin xyz="0.020 0 0"/><mass value="0.005"/>
-        <inertia ixx="1e-7" ixy="0" ixz="0" iyy="7e-7" iyz="0" izz="7e-7"/></inertial>
-    </link>
-  </xacro:macro>
-  <xacro:jaw name="gripper_left_jaw"/>
-  <xacro:jaw name="gripper_right_jaw"/>
-
+  <!-- driven joint: what /joint_states and the Gazebo controller set (no parts of its own) -->
+  <link name="gripper_drive"><xacro:tiny_inertial mass="0.001"/></link>
   <joint name="gripper_joint" type="revolute">
-    <parent link="gripper_base"/><child link="gripper_left_jaw"/>
-    <origin xyz="0.012 0.012 0" rpy="0 0 ${{jaw_travel}}"/>
-    <axis xyz="0 0 -1"/>
+    <parent link="gripper_base"/><child link="gripper_drive"/>
+    <origin xyz="0.02962 0 -0.00776"/>
+    <axis xyz="0 1 0"/>
     <limit lower="0" upper="${{jaw_travel}}" effort="0.18" velocity="5.0"/>
   </joint>
-  <joint name="gripper_right_joint" type="revolute">
-    <parent link="gripper_base"/><child link="gripper_right_jaw"/>
-    <origin xyz="0.012 -0.012 0" rpy="0 0 ${{-jaw_travel}}"/>
-    <axis xyz="0 0 1"/>
-    <limit lower="0" upper="${{jaw_travel}}" effort="0.18" velocity="5.0"/>
-    <mimic joint="gripper_joint" multiplier="1" offset="0"/>
-  </joint>
+
+  <!-- one moving part: link frame at its pivot (px, pz in the parent frame); vx, vz shift the
+       mesh back to the CAD origin, so it sits in the CAD pose when the total angle is zero -->
+  <xacro:macro name="grip_part" params="name mesh parent px pz vx vz rpy_y mult mass color box_xyz box_size collide">
+    <link name="${{name}}">
+      <xacro:if value="${{use_meshes}}">
+        <visual><origin xyz="${{vx}} 0 ${{vz}}"/><geometry><mesh filename="${{gmesh}}${{mesh}}.stl" scale="0.001 0.001 0.001"/></geometry><material name="${{color}}"/></visual>
+      </xacro:if>
+      <xacro:unless value="${{use_meshes}}">
+        <visual><origin xyz="${{box_xyz}}"/><geometry><box size="${{box_size}}"/></geometry><material name="${{color}}"/></visual>
+      </xacro:unless>
+      <xacro:if value="${{collide}}">
+        <collision><origin xyz="${{box_xyz}}"/><geometry><box size="${{box_size}}"/></geometry></collision>
+      </xacro:if>
+      <xacro:tiny_inertial mass="${{mass}}"/>
+    </link>
+    <joint name="${{name}}_joint" type="revolute">
+      <parent link="${{parent}}"/><child link="${{name}}"/>
+      <origin xyz="${{px}} 0 ${{pz}}" rpy="0 ${{rpy_y}} 0"/>
+      <axis xyz="0 1 0"/>
+      <limit lower="${{-pi}}" upper="${{pi}}" effort="0.18" velocity="10.0"/>
+      <mimic joint="gripper_joint" multiplier="${{mult}}" offset="0"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- right side (+Z half): gear turns +, so it opens toward +Z -->
+  <xacro:grip_part name="gripper_right_gear" mesh="gear_right" parent="gripper_base"
+                   px="0.02962" pz="-0.00776" vx="-0.02962" vz="0.00776" rpy_y="${{grip_open}}" mult="-2" mass="0.004" color="gripper_black"
+                   box_xyz="-0.015 0.010 0" box_size="0.030 0.004 0.005" collide="false"/>
+  <xacro:grip_part name="gripper_right_arm" mesh="arm_right" parent="gripper_base"
+                   px="0.00962" pz="-0.01426" vx="-0.00962" vz="0.01426" rpy_y="${{grip_open}}" mult="-2" mass="0.002" color="gripper_black"
+                   box_xyz="-0.015 0.010 0" box_size="0.035 0.004 0.005" collide="false"/>
+  <!-- the jaw rides on the gear lever and turns back by the same angle: stays parallel -->
+  <xacro:grip_part name="gripper_right_jaw" mesh="jaw_right" parent="gripper_right_gear"
+                   px="-0.030" pz="0" vx="0.00038" vz="0.00776" rpy_y="${{-grip_open}}" mult="2" mass="0.004" color="gripper_black"
+                   box_xyz="-0.01975 0.004 -0.00387" box_size="0.0445 0.008 0.0127" collide="true"/>
+
+  <!-- left side (-Z half): mirror image, everything turns the other way -->
+  <xacro:grip_part name="gripper_left_gear" mesh="gear_left" parent="gripper_base"
+                   px="0.02962" pz="-0.02976" vx="-0.02962" vz="0.02976" rpy_y="${{-grip_open}}" mult="2" mass="0.004" color="gripper_black"
+                   box_xyz="-0.015 0.010 0" box_size="0.030 0.004 0.005" collide="false"/>
+  <xacro:grip_part name="gripper_left_arm" mesh="arm_left" parent="gripper_base"
+                   px="0.00962" pz="-0.02326" vx="-0.00962" vz="0.02326" rpy_y="${{-grip_open}}" mult="2" mass="0.002" color="gripper_black"
+                   box_xyz="-0.015 0.010 0" box_size="0.035 0.004 0.005" collide="false"/>
+  <xacro:grip_part name="gripper_left_jaw" mesh="jaw_left" parent="gripper_left_gear"
+                   px="-0.030" pz="0" vx="0.00038" vz="0.02976" rpy_y="${{grip_open}}" mult="-2" mass="0.004" color="gripper_black"
+                   box_xyz="-0.01975 0.004 0.00387" box_size="0.0445 0.008 0.0127" collide="true"/>
 
 </robot>''')
 
